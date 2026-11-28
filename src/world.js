@@ -5,6 +5,7 @@ import { createRider } from './rider.js';
 import { createSky } from './sky.js';
 import { createLift } from './lift.js';
 import { createMotion } from './motion.js';
+import { createPark } from './park.js';
 
 export function createWorld(container, initialQuality) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: false });
@@ -33,13 +34,14 @@ export function createWorld(container, initialQuality) {
   const trees = createForest(scene, ground, pisteCenter);
   const lift = createLift(scene, ground, pisteCenter);
   const rider = createRider(scene);
+  const park = createPark(scene);
   let quality = initialQuality;
 
   function resize() {
     const w = container.clientWidth, h = container.clientHeight;
     camera.aspect = w / Math.max(1,h);
     camera.updateProjectionMatrix();
-    const resolution = quality === 'ultra' ? 1.8 : 1.15;
+    const resolution = quality === 'ultra' ? 1.8 : Math.min(1, 900 / h, 1650 / w);
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1,resolution));
     renderer.setSize(w,h,false);
   }
@@ -60,8 +62,10 @@ export function createWorld(container, initialQuality) {
     motion.updateCamera(dt,mode);
     sky.update(state.x,state.y,state.z);
     trees.update(state.x,state.z,quality);
+    park.update(state.z);
     lift.update(state.x,state.z,dt);
     snow.update(state,dt);
+    rider.object.visible = !motion.firstPerson || mode === 'title';
     rider.update(state,dt);
     key.target.position.set(state.x,state.y,state.z-4);
     key.position.copy(key.target.position).addScaledVector(lightOffset,1);
@@ -70,7 +74,7 @@ export function createWorld(container, initialQuality) {
   const lightOffset = new THREE.Vector3(-20,38,-15);
   setQuality(initialQuality);
   return {
-    state, update, render, resize, setQuality, look:motion.look,
-    reset() { motion.reset(); snow.reset(); }
+    state, update, render, resize, setQuality, look:motion.look, toggleCamera:motion.toggleCamera,
+    reset() { motion.reset(8); snow.reset(); }
   };
 }

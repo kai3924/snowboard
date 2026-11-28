@@ -31,6 +31,7 @@
       <nav class="tools" aria-label="Game options">
         <button id="sound-toggle" class="iconbutton" aria-label="Mute sound" title="Mute sound"><i data-icon="sound"></i></button>
         <button id="options" class="iconbutton" aria-label="Settings" title="Settings"><i data-icon="settings"></i></button>
+        <button id="camera" class="iconbutton ride-only" aria-label="Rider view" aria-pressed="false" title="Switch camera (C)"><i data-icon="camera"></i></button>
         <button id="pause" class="iconbutton ride-only" aria-label="Pause run" title="Pause run"><i data-icon="pause"></i></button>
       </nav>
     </header>
@@ -55,7 +56,7 @@
       <div class="hud-location"><span class="session-dot"></span>Afterlight Basin</div>
       <div class="readout"><div><strong id="speed">0</strong><small>km/h</small></div><span></span><div><strong id="distance">0</strong><small id="distance-unit">m</small></div></div>
     </section>
-    <div class="ride-hint"><kbd>R</kbd> Reset <span></span><kbd>Esc</kbd> Pause</div>
+    <div class="ride-hint"><kbd>C</kbd> Camera <span></span><kbd>R</kbd> Reset <span></span><kbd>Esc</kbd> Pause</div>
     <div class="touch-pad"><button data-hold="left" aria-label="Carve left">←</button><button data-hold="brake" aria-label="Brake">↓</button><button data-hold="right" aria-label="Carve right">→</button></div>
     <div id="notice" role="status"></div>
     <dialog id="modal">

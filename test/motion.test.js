@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { createMotion } from '../src/motion.js';
-import { ground } from '../src/snow.js';
+import { parkFeature, parkRise } from '../src/park.js';
+import { ground, pisteCenter } from '../src/snow.js';
 
 function run(motion, seconds, input = {}, hz = 60) {
   for (let i = 0; i < Math.round(seconds * hz); i++) {
@@ -87,4 +88,61 @@ test('title framing, mouse orbit, idle recenter and pause preserve the intended 
   const frozen = camera.position.clone();
   motion.updateCamera(1, 'paused');
   assert.ok(camera.position.equals(frozen));
+});
+
+test('rider view follows at eye level and switches back behind the board', () => {
+  const { motion, camera } = createRun();
+  motion.reset(8);
+  motion.updateCamera(1 / 60);
+  assert.ok(camera.position.distanceTo(new Vector3(motion.state.x, motion.state.y, motion.state.z)) > 3);
+  assert.equal(motion.toggleCamera(), true);
+  motion.updateCamera(1 / 60);
+  assert.ok(camera.position.y > motion.state.y + 1.2);
+  assert.ok(Math.abs(camera.position.z - motion.state.z) < 0.3);
+  assert.equal(motion.toggleCamera(), false);
+  motion.updateCamera(1 / 60);
+  assert.ok(camera.position.z > motion.state.z + 3);
+});
+
+test('first kicker has a clear bypass and supports launch and landing', () => {
+  const feature = parkFeature(0);
+  const bypass = createRun().motion;
+  bypass.reset(8);
+  for (let i = 0; i < 360; i++) {
+    bypass.update(1 / 60);
+    assert.ok(!bypass.state.airborne && !bypass.state.onFeature);
+  }
+  assert.ok(bypass.state.z < feature.startZ - feature.approach);
+  assert.ok(bypass.state.speed * 3.6 > 80);
+
+  const jump = createRun().motion;
+  jump.reset(20);
+  jump.state.z = feature.startZ + 0.9;
+  jump.state.x = pisteCenter(jump.state.z) + feature.offset;
+  jump.state.y = ground(jump.state.x, jump.state.z);
+  let peak = 0, landed = false;
+  for (let i = 0; i < 360; i++) {
+    const deviation = jump.state.x - pisteCenter(jump.state.z) - feature.offset;
+    jump.update(1 / 120, { turn: -deviation * 0.85 });
+    if (jump.state.airborne) peak = Math.max(peak, jump.state.y - ground(jump.state.x, jump.state.z));
+    landed ||= jump.state.landing > 0;
+  }
+  assert.ok(peak > feature.height);
+  assert.ok(landed && !jump.state.airborne);
+});
+
+test('park generation includes rideable rails and preserves the through lane far downhill', () => {
+  const features = Array.from({ length: 120 }, (_, i) => parkFeature(i + 100)).filter(Boolean);
+  assert.deepEqual(new Set(features.map(feature => feature.kind)), new Set(['kicker', 'tabletop', 'rail']));
+  for (const feature of features) {
+    const z = feature.startZ - feature.approach * 0.8;
+    const center = pisteCenter(z);
+    assert.equal(parkRise(center, z), 0);
+    assert.ok(parkRise(center + feature.offset, z) > 0.3);
+  }
+  const rail = parkFeature(2);
+  const z = rail.startZ - rail.approach - rail.deck / 2;
+  const x = pisteCenter(z) + rail.offset;
+  assert.equal(parkRise(x, z), rail.height);
+  assert.equal(parkRise(x + 0.7, z), 0);
 });

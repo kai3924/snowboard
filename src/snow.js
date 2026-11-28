@@ -116,7 +116,7 @@ function makeTrack() {
       clearedUntil = ahead;
       tex.needsUpdate = true;
     }
-    if (!s.riding || s.speed < 0.4) { prev = null; return; }
+    if (!s.riding || s.airborne || s.onFeature || s.speed < 0.4) { prev = null; return; }
     const x = s.x - Math.sin(s.heading) * 0.35, z = s.z + Math.cos(s.heading) * 0.35;
     const dx = prev ? x - prev.x : 0, dz = prev ? z - prev.z : 0;
     const len = Math.hypot(dx, dz);
@@ -278,7 +278,7 @@ function makeChunk(material) {
   return {mesh,move};
 }
 
-const FLAKES = 320;
+const FLAKES = 650;
 function makeSpray(scene) {
   const geometry = new THREE.BufferGeometry();
   const xyz = new Float32Array(FLAKES * 3);
@@ -323,22 +323,24 @@ function makeSpray(scene) {
   scene.add(points);
   let cursor=0, credit=0;
   function update(s,dt) {
-    if (!s.riding) { points.visible = alpha.some(v=>v>.005); return; }
-    const force = Math.abs(s.edge), scale = Math.min(1.5,s.speed/13);
-    credit += dt*scale*(force*force*175 + (s.powder?38:1.8));
+    const force = Math.max(Math.abs(s.edge), 0.9 * (s.brake || 0));
+    const scale = Math.min(1.6,s.speed/14);
+    if (s.riding && !s.airborne && !s.onFeature) {
+      credit += dt * scale * (force ** 1.45 * 380 + (s.powder ? 85 : 6) + (s.landing || 0) * 980);
+    }
     const h = s.heading, sx = Math.sin(h), cz = Math.cos(h);
     const sign = s.edge<0?1:-1;
     while (credit >= 1) {
       credit--; const i=cursor++%FLAKES, p=i*3;
       const a = Math.random(), b = Math.random(), c = Math.random();
       const tail = .25+a*.68;
-      const outward = (s.powder?.4:.2)+scale*(.2+force)*(1.6+2.5*b);
+      const outward = (s.powder?.4:.2)+scale*(.2+force)*(2.2+3.3*b);
       xyz[p]=s.x-sx*tail+cz*sign*.16; xyz[p+2]=s.z+cz*tail+sx*sign*.16;
       xyz[p+1]=ground(xyz[p],xyz[p+2])+.05;
       velocity[p]=cz*sign*outward + sx*(s.speed*.13-b);
       velocity[p+2]=sx*sign*outward - cz*(s.speed*.13-b);
-      velocity[p+1]=.40+c*(1.3+force*2.5);
-      age[i]=0; life[i]=.19+c*.48; size[i]=(.05+b*b*.22)*(s.powder?1.55:1);
+      velocity[p+1]=.46+c*(1.5+force*3.2);
+      age[i]=0; life[i]=.22+c*.54; size[i]=(.055+b*b*.29)*(s.powder?1.55:1);
     }
     let live=false;
     for (let i=0;i<FLAKES;i++) {
@@ -349,7 +351,7 @@ function makeSpray(scene) {
       xyz[p]+=velocity[p]*dt; xyz[p+1]+=velocity[p+1]*dt; xyz[p+2]+=velocity[p+2]*dt;
       if (xyz[p+1] < ground(xyz[p],xyz[p+2])-.04) { age[i]=-1; alpha[i]=0; continue; }
       const t=age[i]/life[i];
-      alpha[i]=.71*(1.-t*t);
+      alpha[i]=.80*(1.-t*t);
       size[i]*=1+dt*1.25; live=true;
     }
     points.visible=live;

@@ -54,7 +54,7 @@ function closePanel() { if(modal.open) modal.close(); panel=''; }
 function showPanel(name) {
   panel=name;
   if (name==='controls') {
-    content.innerHTML='<h2>Controls</h2><dl class="key-list"><div><dt>Carve left / right</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Brake</dt><dd><kbd>↓</kbd></dd></div><div><dt>Look around</dt><dd><kbd>Mouse</kbd></dd></div><div><dt>Reset to the top</dt><dd><kbd>R</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl><p class="dialog-note">Hold an edge for a deeper carve. Release it to point downhill and build speed.'+(supportsTouch?' Use the on-screen arrows to carve and drag the slope to look around.':'')+'</p>';
+    content.innerHTML='<h2>Controls</h2><dl class="key-list"><div><dt>Carve left / right</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Brake</dt><dd><kbd>↓</kbd></dd></div><div><dt>Look around</dt><dd><kbd>Mouse</kbd></dd></div><div><dt>Switch camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Reset to the top</dt><dd><kbd>R</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl><p class="dialog-note">Hold an edge for a deeper carve. Release it to point downhill and build speed.'+(supportsTouch?' Use the on-screen arrows to carve and drag the slope to look around.':'')+'</p>';
   } else if (name==='settings') {
     content.innerHTML='<h2>Settings</h2><div class="setting-line"><span>Graphics quality</span><div class="segmented" aria-label="Graphics quality"><button data-quality="high">High</button><button data-quality="ultra">Ultra</button></div></div><div class="setting-line"><span>Mountain audio</span><div class="segmented" aria-label="Mountain audio"><button data-sound="on">On</button><button data-sound="off">Off</button></div></div>';
     syncSettings();
@@ -102,7 +102,7 @@ async function start() {
     await loadWorld();
     closePanel(); clearInput(); world.reset(); setMode('playing'); lastFrame=performance.now(); updateHUD();
     world.render(0,'playing');
-    if(!supportsTouch) notify('← → Carve    ·    ↓ Brake    ·    Mouse to look',3800);
+    if(!supportsTouch) notify('← → Carve    ·    ↓ Brake    ·    C Camera',3800);
   } catch { setMode('title'); releaseMouse(); audio.pause(); showPanel('error'); }
   finally { pendingStart=false; startButton.disabled=false; startButton.querySelector('span').textContent='Start run'; }
 }
@@ -110,6 +110,13 @@ startButton.onclick=start;
 $('#help').onclick=()=>showPanel('controls');
 $('#options').onclick=()=>{ if(mode==='playing') pause(); showPanel('settings'); };
 $('#sound-toggle').onclick=()=>{ muted=!muted; writeSetting('muted',muted); soundUI(); };
+function switchCamera() {
+  if (mode !== 'playing') return;
+  const riderView = world.toggleCamera();
+  $('#camera').setAttribute('aria-pressed', String(riderView));
+  notify(riderView ? 'Rider view' : 'Chase view', 1300);
+}
+$('#camera').onclick=switchCamera;
 $('#pause').onclick=pause;
 $('#close-modal').onclick=back;
 modal.addEventListener('cancel',e=>{e.preventDefault();back();});
@@ -125,10 +132,11 @@ modal.addEventListener('click',e=>{
 });
 window.addEventListener('keydown',e=>{
   if(mode!=='playing') return;
-  if(['ArrowLeft','ArrowRight','ArrowDown','KeyA','KeyD','KeyS','KeyR','Escape','KeyP'].includes(e.code)) {
+  if(['ArrowLeft','ArrowRight','ArrowDown','KeyA','KeyD','KeyS','KeyR','KeyC','Escape','KeyP'].includes(e.code)) {
     e.preventDefault(); keys.add(e.code);
     if(e.repeat)return;
     if(e.code==='KeyR')resetRun();
+    if(e.code==='KeyC')switchCamera();
     if(e.code==='Escape'||e.code==='KeyP')pause();
   }
 });
@@ -155,11 +163,11 @@ function tick(now) {
   const left=keys.has('ArrowLeft')||keys.has('KeyA')||held.has('left');
   const right=keys.has('ArrowRight')||keys.has('KeyD')||held.has('right');
   const priorCrash=world.state.crash;
-  const priorBump=world.state.bump;
+  const wasLanding=world.state.landing;
   world.update(dt,{turn:Number(right)-Number(left),brake:keys.has('ArrowDown')||keys.has('KeyS')||held.has('brake')});
   if(!priorCrash&&world.state.crash){audio.crash();notify('Caught an edge · recovering',1600);}
   if(priorCrash&&!world.state.crash)audio.land();
-  else if(priorBump>.015&&world.state.bump<-.012)audio.land();
+  else if(!wasLanding&&world.state.landing)audio.land();
   world.render(dt,'playing');audio.update(world.state,dt);updateHUD();
 }
 window.addEventListener('resize',()=>{world?.resize();if(mode==='paused')world?.render(0,'paused');});

@@ -151,7 +151,7 @@ export function createAudio() {
     if (!context || !active) return;
     const now = context.currentTime;
     const speed = state.riding ? Math.max(0, state.speed || 0) : 0;
-    const motion = clamp(speed / 3.4, 0, 1);
+    const motion = state.airborne ? 0 : clamp(speed / 3.4, 0, 1);
     const rush = clamp(speed / 28, 0, 1.5);
     const edge = clamp(Math.abs(state.edge || 0), 0, 1);
     const powder = clamp(Number(state.powder) || 0, 0, 1);
