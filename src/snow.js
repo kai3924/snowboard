@@ -278,7 +278,7 @@ function makeChunk(material) {
   return {mesh,move};
 }
 
-const FLAKES = 650;
+const FLAKES = 900;
 function makeSpray(scene) {
   const geometry = new THREE.BufferGeometry();
   const xyz = new Float32Array(FLAKES * 3);
@@ -326,21 +326,22 @@ function makeSpray(scene) {
     const force = Math.max(Math.abs(s.edge), 0.9 * (s.brake || 0));
     const scale = Math.min(1.6,s.speed/14);
     if (s.riding && !s.airborne && !s.onFeature) {
-      credit += dt * scale * (force ** 1.45 * 380 + (s.powder ? 85 : 6) + (s.landing || 0) * 980);
+      credit += dt * scale * (force ** 1.26 * 610 + (s.powder ? 85 : 6) + (s.landing || 0) * 980);
     }
     const h = s.heading, sx = Math.sin(h), cz = Math.cos(h);
     const sign = s.edge<0?1:-1;
     while (credit >= 1) {
       credit--; const i=cursor++%FLAKES, p=i*3;
       const a = Math.random(), b = Math.random(), c = Math.random();
-      const tail = .25+a*.68;
-      const outward = (s.powder?.4:.2)+scale*(.2+force)*(2.2+3.3*b);
-      xyz[p]=s.x-sx*tail+cz*sign*.16; xyz[p+2]=s.z+cz*tail+sx*sign*.16;
+      const alongBoard = -.48 + a * 1.23;
+      const outward = (s.powder?.4:.2)+scale*(.2+force)*(2.4+3.9*b);
+      xyz[p]=s.x-sx*alongBoard+cz*sign*.17;
+      xyz[p+2]=s.z+cz*alongBoard+sx*sign*.17;
       xyz[p+1]=ground(xyz[p],xyz[p+2])+.05;
       velocity[p]=cz*sign*outward + sx*(s.speed*.13-b);
       velocity[p+2]=sx*sign*outward - cz*(s.speed*.13-b);
-      velocity[p+1]=.46+c*(1.5+force*3.2);
-      age[i]=0; life[i]=.22+c*.54; size[i]=(.055+b*b*.29)*(s.powder?1.55:1);
+      velocity[p+1]=.5+c*(1.5+force*3.9);
+      age[i]=0; life[i]=.22+c*.54; size[i]=(.045+c*c*.34)*(s.powder?1.45:1);
     }
     let live=false;
     for (let i=0;i<FLAKES;i++) {
@@ -351,7 +352,7 @@ function makeSpray(scene) {
       xyz[p]+=velocity[p]*dt; xyz[p+1]+=velocity[p+1]*dt; xyz[p+2]+=velocity[p+2]*dt;
       if (xyz[p+1] < ground(xyz[p],xyz[p+2])-.04) { age[i]=-1; alpha[i]=0; continue; }
       const t=age[i]/life[i];
-      alpha[i]=.80*(1.-t*t);
+      alpha[i]=.88*(1.-t*t);
       size[i]*=1+dt*1.25; live=true;
     }
     points.visible=live;

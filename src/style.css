@@ -22,3 +22,5 @@ dialog{border:1px solid #63717b88;border-radius:14px;padding:28px;width:min(410p
 @media(max-height:570px){.topbar{top:13px}.title-block{top:47%}h1{font-size:75px;margin-top:11px}.intro{margin-top:12px}.actions{margin-top:12px}.conditions{padding:10px 0 13px}.primary{min-height:40px}.eyebrow{font-size:8px}.touch-pad{bottom:12px}}
 @media(pointer:coarse){body[data-mode=playing] .touch-pad{display:flex}body:not([data-mode=title]) .ride-hint{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+
+#camera[aria-pressed=true]{border-color:var(--orange);color:var(--orange);background:#192430c9}

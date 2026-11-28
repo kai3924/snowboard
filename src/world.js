@@ -65,7 +65,7 @@ export function createWorld(container, initialQuality) {
     park.update(state.z);
     lift.update(state.x,state.z,dt);
     snow.update(state,dt);
-    rider.object.visible = !motion.firstPerson || mode === 'title';
+    rider.setRiderView(motion.firstPerson && mode !== 'title');
     rider.update(state,dt);
     key.target.position.set(state.x,state.y,state.z-4);
     key.position.copy(key.target.position).addScaledVector(lightOffset,1);

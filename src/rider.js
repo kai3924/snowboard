@@ -441,11 +441,14 @@ export function createRider(scene) {
   const legMat=m.pant.clone()
   legMat.vertexColors=true
   const arms=makeArms(body,m,armMat)
+  // The rider camera looks over the boots. Keep the close-up trouser and
+  // torso meshes out of its path while retaining the articulated board.
+  const trousers=group(rig)
   const legs=[-1,1].map(side=>({
     side,
     ankle:v(-.022,.171,side*.300),
     hip:v(),knee:v(),axis:v(),flex:v(),
-    fit:makeSleeve(rig,legMat,'leg',side)
+    fit:makeSleeve(trousers,legMat,'leg',side)
   }))
   let filteredEdge=0, filteredCrouch=0, elapsed=0, lastZ=null
   function update(state,dt=1/60){
@@ -509,5 +512,5 @@ export function createRider(scene) {
     }
   }
   update({x:0,y:0,z:0,pitch:.21},0)
-  return {update,object:root}
+  return {update, setRiderView(enabled) { body.visible = trousers.visible = !enabled }}
 }

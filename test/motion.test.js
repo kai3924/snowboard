@@ -90,15 +90,23 @@ test('title framing, mouse orbit, idle recenter and pause preserve the intended 
   assert.ok(camera.position.equals(frozen));
 });
 
-test('rider view follows at eye level and switches back behind the board', () => {
+test('rider view frames the board, looks down with the mouse and switches back to chase', () => {
   const { motion, camera } = createRun();
   motion.reset(8);
   motion.updateCamera(1 / 60);
   assert.ok(camera.position.distanceTo(new Vector3(motion.state.x, motion.state.y, motion.state.z)) > 3);
   assert.equal(motion.toggleCamera(), true);
   motion.updateCamera(1 / 60);
-  assert.ok(camera.position.y > motion.state.y + 1.2);
-  assert.ok(Math.abs(camera.position.z - motion.state.z) < 0.3);
+  const board = new Vector3(motion.state.x, motion.state.y - 0.05, motion.state.z - 0.45);
+  assert.ok(camera.position.y - motion.state.y < 1.2);
+  camera.updateMatrixWorld();
+  const boardInFrame = board.clone().project(camera);
+  assert.ok(boardInFrame.y < -0.2 && boardInFrame.y > -0.95);
+  const originalAim = camera.getWorldDirection(new Vector3()).y;
+  motion.look(0, 200);
+  for (let i = 0; i < 10; i++) motion.updateCamera(1 / 60);
+  assert.ok(camera.getWorldDirection(new Vector3()).y < originalAim - 0.15);
+  assert.ok(board.clone().project(camera).y > boardInFrame.y);
   assert.equal(motion.toggleCamera(), false);
   motion.updateCamera(1 / 60);
   assert.ok(camera.position.z > motion.state.z + 3);

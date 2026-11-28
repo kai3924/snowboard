@@ -161,7 +161,9 @@ export function createMotion(camera) {
   function look(dx, dy) {
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
     orbitYaw = clamp(orbitYaw + dx * 0.0032, -1.66, 1.66);
-    orbitPitch = clamp(orbitPitch + dy * 0.0024, -0.19, 0.52);
+    orbitPitch = firstPerson
+      ? clamp(orbitPitch - dy * 0.0024, -0.88, 0.78)
+      : clamp(orbitPitch + dy * 0.0024, -0.19, 0.52);
     lookIdle = 0;
   }
 
@@ -217,10 +219,15 @@ export function createMotion(camera) {
       eye.y += clearance * 0.72;
       fov = 56 + pace * 13;
       if (firstPerson) {
-        eye.set(s.x + dx * 0.16, s.y + 1.55 - pace * 0.22 - s.landing * 0.45 - (s.crash ? 0.68 : 0), s.z + dz * 0.16);
-        const aimPitch = -0.13 + orbitPitch - s.pitch * 0.28;
+        // A crouched viewpoint above the rear binding leaves the board in frame
+        // while the mouse changes where the rider looks.
+        const setback = 0.24;
+        eye.set(s.x - Math.sin(s.heading) * setback,
+          s.y + 0.94 - pace * 0.10 - s.landing * 0.26 - (s.crash ? 0.26 : 0),
+          s.z + Math.cos(s.heading) * setback);
+        const aimPitch = clamp(-0.53 + orbitPitch - s.pitch * 0.26, -1.43, 0.30);
         target.set(eye.x + dx * 14, eye.y + Math.tan(aimPitch) * 14, eye.z + dz * 14);
-        fov = 65 + pace * 12;
+        fov = 78 + pace * 8;
       }
     }
 

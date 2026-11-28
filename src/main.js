@@ -114,7 +114,7 @@ function switchCamera() {
   if (mode !== 'playing') return;
   const riderView = world.toggleCamera();
   $('#camera').setAttribute('aria-pressed', String(riderView));
-  notify(riderView ? 'Rider view' : 'Chase view', 1300);
+  if (riderView) $('#notice').classList.remove('visible');
 }
 $('#camera').onclick=switchCamera;
 $('#pause').onclick=pause;
