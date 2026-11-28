@@ -196,8 +196,8 @@ export function createMotion(camera) {
         eye.z - Math.cos(aimYaw) * distance);
     } else {
       lookIdle += tick;
-      if (lookIdle > 1.05) {
-        const center = response(2.35, tick);
+      if (lookIdle > (firstPerson ? 2.5 : 1.05)) {
+        const center = response(firstPerson ? 1.6 : 2.35, tick);
         orbitYaw = lerp(orbitYaw, 0, center);
         orbitPitch = lerp(orbitPitch, 0, center);
       }
@@ -205,39 +205,37 @@ export function createMotion(camera) {
         response(firstPerson ? 7 : 3.7, tick));
       const yaw = cameraYaw + orbitYaw;
       const pace = clamp(s.speed / 34, 0, 1);
-      const reach = 3.65 + pace * 0.65 + (s.crash ? 0.32 : 0);
       const dx = Math.sin(yaw), dz = -Math.cos(yaw);
-      eye.set(s.x - dx * reach, 0, s.z - dz * reach);
-      const vibration = Math.pow(pace, 3);
-      const rumble = Math.sin(s.time * 35.2) + 0.36 * Math.sin(s.time * 52.7);
-      eye.y = ground(eye.x, eye.z) + 1.15 + pace * 0.23 + Math.sin(orbitPitch) * reach
-        + vibration * rumble * 0.009;
-      eye.y = Math.max(eye.y, ground(eye.x, eye.z) + 0.58);
-      const lead = 0.9 + pace * 0.85;
-      target.set(s.x + dx * lead, s.y + 1.15 + pace * 0.16, s.z + dz * lead);
-      const clearance = s.y - ground(s.x,s.z);
-      eye.y += clearance * 0.72;
-      fov = 56 + pace * 13;
       if (firstPerson) {
-        // A crouched viewpoint above the rear binding leaves the board in frame
-        // while the mouse changes where the rider looks.
-        const setback = 0.24;
+        // Keep the rider's viewpoint attached to the stance at every speed.
+        const setback = 0.10;
         eye.set(s.x - Math.sin(s.heading) * setback,
-          s.y + 0.94 - pace * 0.10 - s.landing * 0.26 - (s.crash ? 0.26 : 0),
+          s.y + 0.81 - pace * 0.05 - s.landing * 0.20 - (s.crash ? 0.23 : 0),
           s.z + Math.cos(s.heading) * setback);
-        const aimPitch = clamp(-0.53 + orbitPitch - s.pitch * 0.26, -1.43, 0.30);
+        const aimPitch = clamp(-0.42 + orbitPitch - s.pitch * 0.23, -1.45, 0.30);
         target.set(eye.x + dx * 14, eye.y + Math.tan(aimPitch) * 14, eye.z + dz * 14);
-        fov = 78 + pace * 8;
+        fov = 79 + pace * 6;
+      } else {
+        const reach = 3.65 + pace * 0.65 + (s.crash ? 0.32 : 0);
+        eye.set(s.x - dx * reach, 0, s.z - dz * reach);
+        const vibration = Math.pow(pace, 3);
+        const rumble = Math.sin(s.time * 35.2) + 0.36 * Math.sin(s.time * 52.7);
+        eye.y = ground(eye.x, eye.z) + 1.15 + pace * 0.23 + Math.sin(orbitPitch) * reach
+          + vibration * rumble * 0.009;
+        eye.y = Math.max(eye.y, ground(eye.x, eye.z) + 0.58);
+        const lead = 0.9 + pace * 0.85;
+        target.set(s.x + dx * lead, s.y + 1.15 + pace * 0.16, s.z + dz * lead);
+        eye.y += (s.y - ground(s.x, s.z)) * 0.72;
+        fov = 56 + pace * 13;
       }
     }
 
-    if (!lastMode) {
+    if (!lastMode || (firstPerson && mode !== 'title')) {
       camera.position.copy(eye);
       focus.copy(target);
       camera.fov = fov;
     } else {
-      // Fast positional coupling while riding preserves the sightline at high speed.
-      const rate = lastMode === 'title' || mode === 'title' ? 4.5 : firstPerson ? 24 : 15;
+      const rate = lastMode === 'title' || mode === 'title' ? 4.5 : 15;
       camera.position.lerp(eye, response(rate, tick));
       focus.lerp(target, response(rate, tick));
       camera.fov = lerp(camera.fov, fov, response(3.5, tick));

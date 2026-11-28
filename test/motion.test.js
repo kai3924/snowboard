@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PerspectiveCamera, Vector3 } from 'three';
+import { Euler, PerspectiveCamera, Vector3 } from 'three';
 import { createMotion } from '../src/motion.js';
 import { parkFeature, parkRise } from '../src/park.js';
 import { ground, pisteCenter } from '../src/snow.js';
@@ -90,25 +90,40 @@ test('title framing, mouse orbit, idle recenter and pause preserve the intended 
   assert.ok(camera.position.equals(frozen));
 });
 
-test('rider view frames the board, looks down with the mouse and switches back to chase', () => {
+test('rider view shows the front boot at speed and both boots when looking down', () => {
   const { motion, camera } = createRun();
   motion.reset(8);
-  motion.updateCamera(1 / 60);
+  motion.updateCamera(1 / 30);
   assert.ok(camera.position.distanceTo(new Vector3(motion.state.x, motion.state.y, motion.state.z)) > 3);
   assert.equal(motion.toggleCamera(), true);
-  motion.updateCamera(1 / 60);
-  const board = new Vector3(motion.state.x, motion.state.y - 0.05, motion.state.z - 0.45);
-  assert.ok(camera.position.y - motion.state.y < 1.2);
-  camera.updateMatrixWorld();
-  const boardInFrame = board.clone().project(camera);
-  assert.ok(boardInFrame.y < -0.2 && boardInFrame.y > -0.95);
-  const originalAim = camera.getWorldDirection(new Vector3()).y;
-  motion.look(0, 200);
-  for (let i = 0; i < 10; i++) motion.updateCamera(1 / 60);
-  assert.ok(camera.getWorldDirection(new Vector3()).y < originalAim - 0.15);
-  assert.ok(board.clone().project(camera).y > boardInFrame.y);
+  for (let i = 0; i < 270; i++) {
+    motion.update(1 / 30);
+    motion.updateCamera(1 / 30);
+  }
+  const { x, y, z, pitch, heading, roll, speed } = motion.state;
+  assert.ok(speed * 3.6 > 90);
+  assert.ok(Math.hypot(camera.position.x - x, camera.position.z - z) < 0.12);
+  const boardPose = new Euler(-pitch, -heading, roll, 'YXZ');
+  const origin = new Vector3(x, y, z);
+  const leadingBoot = new Vector3(0, 0.15, -0.30).applyEuler(boardPose).add(origin);
+  const trailingBoot = new Vector3(0, 0.15, 0.30).applyEuler(boardPose).add(origin);
+  const inView = point => {
+    camera.updateMatrixWorld();
+    const projected = point.clone().project(camera);
+    return Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1 && Math.abs(projected.z) < 1;
+  };
+  assert.ok(inView(leadingBoot));
+  assert.ok(leadingBoot.clone().project(camera).y < -0.55);
+  assert.ok(!inView(trailingBoot));
+  motion.look(0, 360);
+  motion.updateCamera(1 / 30);
+  assert.ok(inView(leadingBoot) && inView(trailingBoot));
+  const aimedDown = camera.getWorldDirection(new Vector3()).y;
+  motion.look(0, -360);
+  motion.updateCamera(1 / 30);
+  assert.ok(camera.getWorldDirection(new Vector3()).y > aimedDown + 0.15);
   assert.equal(motion.toggleCamera(), false);
-  motion.updateCamera(1 / 60);
+  motion.updateCamera(1 / 30);
   assert.ok(camera.position.z > motion.state.z + 3);
 });
 
