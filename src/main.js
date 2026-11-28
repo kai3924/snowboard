@@ -93,10 +93,10 @@ function leave() {
   setMode('title'); closePanel(); releaseMouse(); audio.pause(); clearInput(); world.reset(); startButton.focus();
 }
 function updateHUD() {
-  const {speed,z,powder,finished,blackRun} = world.state;
+  const {speed,z,powder,finished,blackRun,redRun,needleRun} = world.state;
   speedText.textContent=String(Math.round(speed*3.6));
   remainingText.textContent=String(Math.max(0,Math.ceil(z-BASE_Z)));
-  surfaceText.textContent=finished ? 'Base area' : blackRun ? '◆ Raven Chute' : powder ? 'Deep powder' : 'Groomed piste';
+  surfaceText.textContent=finished ? 'Base area' : needleRun ? '◆◆ The Needle' : redRun ? 'Sundown Ridge' : blackRun ? '◆ Raven Chute' : powder ? 'Deep powder' : 'Groomed piste';
 }
 async function start() {
   if(pendingStart||mode!=='title') return;

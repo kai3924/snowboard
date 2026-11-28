@@ -1,8 +1,8 @@
 import { Vector3, MathUtils } from 'three';
 import { ground, pisteCenter } from './snow.js';
-import { parkRise } from './park.js';
+import { atSlideFeature, parkRise } from './park.js';
 import { wallHeight, nearWallLip } from './quarterpipe.js';
-import { BASE_Z, SIDE_LIMIT, blackAt, blackCenter, powderAt, smooth } from './resort.js';
+import { BASE_Z, SIDE_LIMIT, blackAt, redAt, needleAt, powderAt, smooth } from './resort.js';
 
 const { clamp, lerp, degToRad } = MathUtils;
 const response = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -41,7 +41,7 @@ export function createMotion(camera) {
       x, z, y: ground(x, z), speed, heading: trackHeading, travelHeading: trackHeading,
       pitch: slopeAt(x, z, trackHeading), roll: -slopeAt(x, z, trackHeading + Math.PI / 2),
       edge: 0, turnLean: 0, slip: 0, brake: 0, bump: 0,
-      crash: 0, powder: false, finished: false, blackRun: false, riding: true, airborne: false, onFeature: false, landing: 0,
+      crash: 0, powder: false, finished: false, blackRun: false, redRun: false, needleRun: false, riding: true, airborne: false, onFeature: false, landing: 0,
     });
   }
 
@@ -73,9 +73,14 @@ export function createMotion(camera) {
     if (!state.riding) return;
 
     const blackRun = blackAt(state.x, state.z);
+    const needleRun = needleAt(state.x, state.z);
+    const redRun = redAt(state.x, state.z);
+    const expert = Math.max(blackRun, needleRun);
     powderWeight = powderAt(state.x, state.z);
     state.powder = powderWeight > 0.45;
     state.blackRun = blackRun > 0.55;
+    state.redRun = redRun > 0.55;
+    state.needleRun = needleRun > 0.55;
 
     brakeAmount = lerp(brakeAmount, brake ? 1 : 0, response(brake ? 5.8 : 3.7, dt));
     state.brake = brakeAmount;
@@ -97,14 +102,11 @@ export function createMotion(camera) {
       - 0.28 * Math.sin(trackHeading) * (1 - edge);
     const sideBank = smooth(SIDE_LIMIT - 12, SIDE_LIMIT, Math.abs(state.x));
     if (!state.airborne) {
-      const rollback = speed < 3 && trackHeading < 0.3 && wallHeight(state.x,state.z) > 0.25 ? 1.9 : 0;
-      trackHeading = clamp(trackHeading + (yawRate + fallLine + rollback - 1.5 * sideBank * Math.sign(state.x)) * dt,
-        -1.32, 1.32);
+      trackHeading = clamp(trackHeading + (yawRate + fallLine - 1.5 * sideBank * Math.sign(state.x)) * dt,
+        -1.47, 1.47);
     } else if (wallFlight) {
-      // Let the rider turn toward the chute during a wall transfer.
-      const centerOffset = blackCenter(state.z) - state.x;
-      const returnHeading = clamp(centerOffset * 0.14 + turn * 0.20, -0.32, 0.72);
-      trackHeading = lerp(trackHeading, returnHeading, response(6.4,dt));
+      // Air input changes the exit line; the wall itself never picks a direction.
+      trackHeading = clamp(trackHeading + turn * 2.65 * dt, -1.47, 1.47);
     }
     state.travelHeading = trackHeading;
     state.slip = lerp(state.slip, skid * state.edge + brakeSide * brakeAmount * 0.92,
@@ -114,15 +116,15 @@ export function createMotion(camera) {
     state.heading = trackHeading + state.slip * 0.72 * clamp(speed / 3, 0, 1);
 
     const pitch = slopeAt(state.x, state.z, trackHeading);
-    const drag = (0.0032 - 0.00165 * blackRun + 0.0069 * powderWeight) * speed * speed;
+    const drag = (0.0032 - 0.0015 * expert - 0.00044 * redRun + 0.0069 * powderWeight) * speed * speed;
     const baseFriction = 0.10 + 0.49 * powderWeight;
     const carveFriction = edge * edge * speed * 0.055 + skid * speed * 0.074;
     const skidBrake = brakeAmount * (7.3 + speed * 0.14);
     const acceleration = state.airborne ? -0.002 * speed * speed
-      : (1.09 + 0.20 * blackRun) * gravity * Math.sin(pitch) - drag - baseFriction - carveFriction - skidBrake;
+      : (1.07 + 0.20 * expert) * gravity * Math.sin(pitch) - drag - baseFriction - carveFriction - skidBrake;
     const remaining = state.z - BASE_Z;
     const baseSpeed = Math.sqrt(Math.max(16, 8.4 * remaining));
-    state.speed = clamp(speed + acceleration * dt, 0, Math.min(31.5 + 6.5 * blackRun, baseSpeed));
+    state.speed = clamp(speed + acceleration * dt, 0, Math.min(31.5 + 5.5 * expert + 3.5 * needleRun + 2.8 * redRun, baseSpeed));
 
     const path = (state.speed + speed) * 0.5 * dt;
     const horizontalSpeed = state.airborne ? path / dt : path * Math.cos(pitch) / dt;
@@ -138,28 +140,32 @@ export function createMotion(camera) {
       if (offLip) {
         verticalSpeed = clamp(surfaceSpeed, -4, 9);
         state.airborne = true;
-      } else if (!state.onFeature && rise < 0.04 && horizontalSpeed > 8) {
+      } else if (horizontalSpeed > 8 && !atSlideFeature(priorX,priorZ)) {
         // Contact can push the board up, but cannot pull it down over a crest.
         const probeX = forwardX * contactProbe, probeZ = forwardZ * contactProbe;
-        const uphill = rideHeight(priorX - probeX, priorZ - probeZ);
-        const downhill = rideHeight(priorX + probeX, priorZ + probeZ);
+        const upX = priorX-probeX, upZ = priorZ-probeZ;
+        const downX = priorX+probeX, downZ = priorZ+probeZ;
+        const uphill = rideHeight(upX,upZ) + parkRise(upX,upZ);
+        const downhill = rideHeight(downX,downZ) + parkRise(downX,downZ);
         const curvature = (uphill + downhill - 2 * state.y) / (contactProbe * contactProbe);
         const leavingWall = forwardX < -0.18 && nearWallLip(state.x,state.z);
+        const onWallFace = wallHeight(priorX,priorZ) > 0.28;
         const contactAcceleration = -gravity * (1.22 + 0.48 * powderWeight);
         const tangentSpeed = (downhill - uphill) * horizontalSpeed / (2 * contactProbe);
         const lookAhead = 2.1;
         const travelTime = lookAhead / horizontalSpeed;
-        const aheadHeight = rideHeight(priorX + forwardX * lookAhead, priorZ + forwardZ * lookAhead);
+        const aheadX = priorX + forwardX * lookAhead, aheadZ = priorZ + forwardZ * lookAhead;
+        const aheadHeight = rideHeight(aheadX,aheadZ) + parkRise(aheadX,aheadZ);
         const visibleClearance = state.y + (tangentSpeed - gravity * travelTime * 0.5) * travelTime - aheadHeight;
-        if ((leavingWall || visibleClearance > 0.035 + 0.055 * powderWeight) &&
+        if ((leavingWall || (!onWallFace && visibleClearance > 0.035 + 0.055 * powderWeight)) &&
             curvature * horizontalSpeed ** 2 < contactAcceleration &&
             state.y + (tangentSpeed - gravity * dt * 0.5) * dt > surface) {
           wallFlight = leavingWall;
-          verticalSpeed = wallFlight ? clamp(tangentSpeed, 3.8, 5.7) : Math.min(tangentSpeed,2.35);
+          verticalSpeed = Math.min(tangentSpeed, wallFlight ? 7 : 2.35);
           state.airborne = true;
         }
       }
-      if (state.airborne) state.speed = wallFlight ? Math.min(18, horizontalSpeed) : horizontalSpeed;
+      if (state.airborne) state.speed = horizontalSpeed;
     }
     if (state.airborne) {
       state.y += (verticalSpeed - gravity * dt * 0.5) * dt;
@@ -272,7 +278,9 @@ export function createMotion(camera) {
       focus.lerp(target, response(rate, tick));
       camera.fov = lerp(camera.fov, fov, response(3.5, tick));
     }
-    camera.position.y = Math.max(camera.position.y, ground(camera.position.x, camera.position.z) + 0.49);
+    const cameraX = camera.position.x, cameraZ = camera.position.z;
+    const cameraFloor = rideHeight(cameraX,cameraZ) + parkRise(cameraX,cameraZ);
+    camera.position.y = Math.max(camera.position.y, cameraFloor + 0.49);
     camera.lookAt(focus);
     camera.updateProjectionMatrix();
     lastMode = mode;

@@ -3,7 +3,8 @@ import { createQuarterpipe, wallHeight } from './quarterpipe.js';
 
 import {
   BASE_Z, RUN_LENGTH, SIDE_LIMIT, PISTE_WIDTH, POWDER_EDGE, PARK_START, PARK_END,
-  pisteCenter, pisteCenterGLSL, blackRunGLSL, blackCenter, BLACK_START, BLACK_END, powderAt, smooth,
+  pisteCenter, pisteCenterGLSL, blackRunGLSL, branchRunsGLSL, blackCenter, redCenter, needleCenter,
+  BLACK_START, BLACK_END, RED_START, RED_END, NEEDLE_START, NEEDLE_END, powderAt, smooth,
 } from './resort.js';
 
 export { pisteCenter };
@@ -19,7 +20,7 @@ export function ground(x, z) {
   const lateral = x - groomer;
   const powder = powderAt(x, z, groomer);
   const apron = Math.min(140, Math.max(0, depth - RUN_LENGTH + 100));
-  const descent = 0.186 * Math.max(BASE_Z - 40, z) + 0.00064 * apron ** 2
+  const descent = 146 + 0.279 * Math.max(BASE_Z - 40, z) + 0.00101 * apron ** 2
     - 12 * smooth(115, 270, depth)
     - 20 * smooth(450, 612, depth)
     - 27 * smooth(755, 992, depth)
@@ -28,8 +29,16 @@ export function ground(x, z) {
     + 2.7 * Math.sin(x * 0.040 - depth * 0.008);
   const mountain = smooth(20, 145, depth) * (1 - smooth(RUN_LENGTH - 160, RUN_LENGTH - 28, depth));
   const chute = depth > BLACK_START && depth < BLACK_END
-    ? -11.8 * smooth(158, 274, depth) * (1 - smooth(390, BLACK_END, depth))
+    ? -15 * smooth(148, 274, depth) * (1 - smooth(394, BLACK_END, depth))
       * (1 - smooth(6.6, 34, Math.abs(x - blackCenter(z, groomer))))
+    : 0;
+  const red = depth > RED_START && depth < RED_END
+    ? -12 * smooth(184, 294, depth) * (1 - smooth(500, RED_END, depth))
+      * (1 - smooth(10, 30, Math.abs(x - redCenter(z, groomer))))
+    : 0;
+  const needle = depth > NEEDLE_START && depth < NEEDLE_END
+    ? -24 * smooth(180, 270, depth) * (1 - smooth(289, NEEDLE_END, depth))
+      * (1 - smooth(5, 22, Math.abs(x - needleCenter(z, groomer))))
     : 0;
   const drifts = .55 + .25 * Math.sin(x * .16 + z * .047)
     + .19 * Math.sin(x * .29 - z * .081) + .52 * smooth(20, 64, Math.abs(lateral));
@@ -38,7 +47,7 @@ export function ground(x, z) {
     + roller(depth, 1040, 51, 1.55);
   const optionalRoller = roller(depth, 806, 11.8, 1.05)
     * (1 - smooth(3, 14, Math.abs(lateral - 3)));
-  return descent + mountain * leeSlope + chute + drifts * powder + sideRidge + knolls + optionalRoller;
+  return descent + mountain * leeSlope + chute + red + needle + drifts * powder + sideRidge + knolls + optionalRoller;
 }
 
 // The RGBA grain tile packs cloud-like snow variation, two intermediate
@@ -181,8 +190,6 @@ function makeSnowMaterial(grain, track, riderPos) {
       .replace('#include <begin_vertex>', `
         #include <begin_vertex>
         vSnow = (modelMatrix * vec4(transformed, 1.)).xyz;
-        vec2 trace = texture2D(snowTrace, vSnow.xz / traceSize).rg;
-        transformed.y += traceRelief(trace) * traceWindow(vSnow.xz);
       `);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `
@@ -191,6 +198,7 @@ function makeSnowMaterial(grain, track, riderPos) {
         uniform sampler2D snowGrain;
         ${pisteCenterGLSL}
         ${blackRunGLSL}
+        ${branchRunsGLSL}
         float lampPool(vec2 p) {
           float n = floor((p.y-8.)/52.+0.5);
           float z = 8.+52.*n;
@@ -210,9 +218,9 @@ function makeSnowMaterial(grain, track, riderPos) {
         float soft = smoothstep(${PISTE_WIDTH},${POWDER_EDGE},abs(lateral)+(broad.r-.5)*2.4);
         float lodgeApron = smoothstep(${RUN_LENGTH-112}.,${RUN_LENGTH-24}.,-p.y)
           * (1.-smoothstep(46.,77.,abs(p.x)));
-        float parkSnow = smoothstep(${PARK_START}.,${PARK_START+28}.,-p.y)
-          * (1.-smoothstep(${PARK_END-36}.,${PARK_END}.,-p.y)) * (1.-smoothstep(7.,11.,abs(lateral-20.)));
-        soft *= (1.-blackRun(p,groomer)) * (1.-lodgeApron) * (1.-parkSnow);
+        float parkSnow = smoothstep(${PARK_START}.,${PARK_START+25}.,-p.y)
+          * (1.-smoothstep(${PARK_END-32}.,${PARK_END}.,-p.y)) * (1.-smoothstep(9.,16.,abs(lateral-23.)));
+        soft *= (1.-max(blackRun(p,groomer),branchRuns(p,groomer))) * (1.-lodgeApron) * (1.-parkSnow);
         float depth = traceWindow(p);
         vec2 tc = p/traceSize;
         vec2 cut = texture2D(snowTrace,tc).rg * depth;

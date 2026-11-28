@@ -1,140 +1,138 @@
 import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, MathUtils, Mesh, MeshStandardMaterial } from 'three';
 import { ground, pisteCenter } from './snow.js';
-import { PARK_START } from './resort.js';
+import { PARK_START, PARK_END, smooth } from './resort.js';
 
-const spacing = 94;
-const styles = [
-  { kind: 'kicker', approach: 8.5, deck: 0, height: 1.45, width: 2.65 },
-  { kind: 'tabletop', approach: 10.5, deck: 4, height: 2.15, width: 3.15 },
-  { kind: 'rail', approach: 4.5, deck: 7.5, height: 0.72, width: 1.55 },
+export const parkFeatures = [
+  { kind: 'kicker', startZ: -975, offset: 17, approach: 8.5, deck: 0, height: 1.20, width: 2.7 },
+  { kind: 'rollers', startZ: -1000, offset: 29, approach: 24, deck: 0, height: 1.31, width: 4.2 },
+  { kind: 'step-up', startZ: -1041, offset: 19, approach: 11.5, deck: 0, height: 2.02, width: 3.5 },
+  { kind: 'spine', startZ: -1088, offset: 30, approach: 24, deck: 0, height: 1.75, width: 4.4 },
+  { kind: 'tabletop', startZ: -1126, offset: 21, approach: 12, deck: 5, height: 2.25, width: 4.2 },
+  { kind: 'box', startZ: -1172, offset: 17, approach: 5, deck: 7.5, height: .71, width: 1.8, deckHalf: .49 },
+  { kind: 'rail', startZ: -1203, offset: 29, approach: 5, deck: 10, height: .86, width: 1.5, deckHalf: .25 },
 ];
 
-const parkBand = Math.floor(PARK_START / spacing);
-export function parkFeature(index) {
-  const style = styles[index - parkBand];
-  if (!style) return null;
-  return { ...style, startZ: -(index * spacing + 35), offset: index === parkBand + 1 ? 22 : 19 };
+function centerAt(feature, z) {
+  return pisteCenter(z) + feature.offset;
 }
 
-function rise(feature, along, across) {
-  const { approach, deck, width, height, kind } = feature;
-  if (along < 0 || along > approach + deck) return 0;
-  if (along > approach && kind === 'rail') return Math.abs(across) <= 0.39 ? height : 0;
-  const lip = Math.min(1, along / approach);
-  const halfWidth = kind === 'rail' ? MathUtils.lerp(width, 0.39, lip) : width;
-  const shoulder = 1 - MathUtils.smoothstep(Math.abs(across) / halfWidth, 0.66, 1);
-  return height * lip ** 1.9 * shoulder;
+const landingGap = 4.0;
+const landingLength = 14;
+function rise(feature, z, across) {
+  const { approach, deck, height, width, kind, deckHalf, startZ } = feature;
+  const along = startZ - z;
+  if (along < 0) return 0;
+  if (kind === 'step-up' && along >= approach + landingGap) {
+    const intoLanding = along - approach - landingGap;
+    if (intoLanding > landingLength) return 0;
+    const lip = startZ - approach;
+    const landingHeight = ground(centerAt(feature, lip), lip) + height + .22 - ground(centerAt(feature, z), z);
+    return Math.max(0, landingHeight) * smooth(0, 1.6, intoLanding)
+      * (1 - smooth(4, landingLength, intoLanding)) * (1 - smooth(width * .8, width * 1.3, Math.abs(across)));
+  }
+  if (along > approach + deck) return 0;
+  if (along > approach && deckHalf) return Math.abs(across) <= deckHalf + .09 ? height : 0;
+
+  const progress = Math.min(1, along / approach);
+  const halfWidth = deckHalf ? MathUtils.lerp(width, deckHalf, progress) : width;
+  const shoulder = 1 - smooth(kind === 'spine' ? 0 : halfWidth * .70, halfWidth, Math.abs(across));
+  const profile = kind === 'rollers' ? Math.sin(progress * Math.PI * 2) ** 2
+    : kind === 'spine' ? Math.sin(progress * Math.PI) ** 2 : progress ** 1.85;
+  return height * profile * shoulder;
 }
 
 export function parkRise(x, z) {
-  const feature = parkFeature(Math.floor(-z / spacing));
-  if (!feature) return 0;
-  return rise(feature, feature.startZ - z, x - pisteCenter(z) - feature.offset);
+  if (-z < PARK_START || -z > PARK_END) return 0;
+  for (const feature of parkFeatures) {
+    if (z <= feature.startZ && z > feature.startZ - 37) {
+      const height = rise(feature, z, x - centerAt(feature, z));
+      if (height > 0) return height;
+    }
+  }
+  return 0;
+}
+
+export function atSlideFeature(x, z) {
+  if (-z < PARK_START || -z > PARK_END) return false;
+  return parkFeatures.some(feature => feature.deckHalf && z <= feature.startZ &&
+    z >= feature.startZ-feature.approach-feature.deck && Math.abs(x-centerAt(feature,z)) < feature.width);
 }
 
 export function createPark(scene) {
-  const snow = new MeshStandardMaterial({ color: 0xc6d2e7, roughness: 0.9 });
-  const steel = new MeshStandardMaterial({ color: 0xacb8c8, roughness: 0.29, metalness: 0.6 });
-  const support = new MeshStandardMaterial({ color: 0x25384e, roughness: 0.6 });
-  const marker = new MeshStandardMaterial({ color: 0xf46d32, emissive: 0x8f2309, emissiveIntensity: 0.22 });
-  const markerPanel = new BoxGeometry(0.34, 0.23, 0.055);
-  const markerPost = new BoxGeometry(0.038, 0.78, 0.038);
-  const active = new Map();
-  let lastIndex;
+  const snow = new MeshStandardMaterial({ color: 0xd4deec, roughness: 0.89 });
+  const steel = new MeshStandardMaterial({ color: 0xb8c5d5, roughness: 0.32, metalness: 0.52 });
+  const boxTop = new MeshStandardMaterial({ color: 0xb9e0e4, roughness: 0.38, metalness: 0.12 });
+  const support = new MeshStandardMaterial({ color: 0x233548, roughness: 0.61 });
+  const orange = new MeshStandardMaterial({ color: 0xf46d32, emissive: 0x8f2309, emissiveIntensity: 0.22 });
+  const easy = new MeshStandardMaterial({ color: 0x68aab7, emissive: 0x06495c, emissiveIntensity: 0.16 });
+  const markerPanel = new BoxGeometry(0.44, 0.28, 0.06);
+  const markerPost = new BoxGeometry(0.044, 1.05, 0.044);
 
-  function box(parent, dimensions, material) {
-    const mesh = new Mesh(dimensions, material);
+  function box(parent, geometry, material, x, y, z) {
+    const mesh = new Mesh(geometry, material);
+    mesh.position.set(x,y,z);
     parent.add(mesh);
     return mesh;
   }
 
-  function makeFeature(feature) {
-    const group = new Group();
-    group.name = 'Terrain park ' + feature.kind;
-    const start = feature.startZ;
-    const rail = feature.kind === 'rail';
-    const length = feature.approach + feature.deck;
-    const rows = Math.ceil(feature.approach * 2);
-    const alongs = Array.from({ length: rows + 1 }, (_, i) => i * feature.approach / rows);
-    if (!rail && feature.deck) alongs.push(length);
-    const faceEnd = rail ? feature.approach : length;
-    alongs.push(faceEnd);
-    const span = 18;
-    const vertices = [], faces = [];
-    for (const [row, along] of alongs.entries()) {
-      const z = start - along;
-      const center = pisteCenter(z) + feature.offset;
-      const isFoot = row === alongs.length - 1;
-      const width = rail ? MathUtils.lerp(feature.width, 0.39, along / feature.approach) : feature.width;
-      for (let i = 0; i <= span; i++) {
-        const across = (i * 2 / span - 1) * width;
-        const x = center + across;
-        const height = isFoot ? -0.045 : rise(feature, along, across) + 0.025;
+  function snowStamp(group, feature, from, to, width) {
+    const rows = Math.ceil((to - from) * 2.2), columns = 22;
+    const vertices = [], indices = [];
+    for (let row = 0; row <= rows + 1; row++) {
+      const skirt = row === rows + 1;
+      const along = from + Math.min(row, rows) / rows * (to - from);
+      const z = feature.startZ - along;
+      const half = feature.deckHalf ? MathUtils.lerp(width, feature.deckHalf, along / feature.approach) : width;
+      for (let column = 0; column <= columns; column++) {
+        const offset = (2 * column / columns - 1) * half;
+        const x = centerAt(feature, z) + offset;
+        const height = skirt ? -0.04 : rise(feature, z, offset) + 0.02;
         vertices.push(x, ground(x, z) + height, z);
-        if (row && i) {
-          const a = row * (span + 1) + i;
-          const b = a - span - 1;
-          faces.push(b - 1, b, a - 1, b, a, a - 1);
+        if (row && column) {
+          const a = row * (columns + 1) + column, b = a - columns - 1;
+          indices.push(b-1,b,a-1,b,a,a-1);
         }
       }
     }
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3));
-    geometry.setIndex(faces);
+    geometry.setIndex(indices);
     geometry.computeVertexNormals();
-    const ramp = new Mesh(geometry, snow);
-    ramp.receiveShadow = true;
-    ramp.castShadow = true;
-    group.add(ramp);
-
-    if (rail) {
-      // Short sections follow the piste closely so the running surface and the board agree.
-      const railStart = feature.approach;
-      const sections = 8;
-      const segment = feature.deck / sections;
-      const deckGeometry = new BoxGeometry(0.65, 0.10, segment + 0.018);
-      for (let i = 0; i < sections; i++) {
-        const z = start - railStart - segment * (i + 0.5);
-        const x = pisteCenter(z) + feature.offset;
-        const deck = box(group, deckGeometry, steel);
-        deck.position.set(x, ground(x, z) + feature.height - 0.05, z);
-        deck.rotation.set(-0.21, -Math.atan2(pisteCenter(z - 0.5) - pisteCenter(z + 0.5), 1), 0, 'YXZ');
-        if (i % 3 === 1) {
-          const leg = box(group, new BoxGeometry(0.12, feature.height, 0.14), support);
-          leg.position.set(x, ground(x,z) + feature.height * 0.48, z);
-        }
-      }
-    }
-
-    for (const side of [-1, 1]) {
-      const x = pisteCenter(start) + feature.offset + side * (feature.width + 0.3);
-      const y = ground(x,start);
-      box(group, markerPost, support).position.set(x,y + 0.36,start);
-      box(group, markerPanel, marker).position.set(x,y + 0.71,start);
-    }
-    scene.add(group);
-    return group;
+    const mesh = new Mesh(geometry, snow);
+    mesh.receiveShadow = true;
+    mesh.castShadow = true;
+    group.add(mesh);
   }
 
-  return {
-    update(z) {
-      const index = Math.max(0, Math.floor(-z / spacing));
-      if (lastIndex === index) return;
-      lastIndex = index;
-      for (const [id, group] of active) {
-        if (id >= index - 1 && id <= index + 2) continue;
-        scene.remove(group);
-        const geometries = new Set(group.children.map(mesh => mesh.geometry));
-        geometries.delete(markerPanel);
-        geometries.delete(markerPost);
-        for (const geometry of geometries) geometry.dispose();
-        active.delete(id);
+  for (const feature of parkFeatures) {
+    const group = new Group();
+    group.name = 'Meadow Park ' + feature.kind;
+    const { startZ, approach, width, deck, deckHalf, kind, height } = feature;
+    snowStamp(group, feature, 0, approach + (deckHalf ? 0 : deck), width);
+    if (kind === 'step-up') {
+      snowStamp(group, feature, approach + landingGap, approach + landingGap + landingLength, width * 1.3);
+    }
+    if (deckHalf) {
+      const sections = Math.ceil(deck / 1.12), segment = deck / sections;
+      const thickness = kind === 'box' ? .17 : .09;
+      const deckGeometry = new BoxGeometry(deckHalf * 2, thickness, segment + .012);
+      const legGeometry = new BoxGeometry(kind === 'box' ? .74 : .13, height, .20);
+      for (let i = 0; i < sections; i++) {
+        const z = startZ - approach - segment * (i + .5), x = centerAt(feature,z);
+        const y = ground(x,z);
+        const ahead = centerAt(feature,z - .45), behind = centerAt(feature,z + .45);
+        const mesh = box(group, deckGeometry, kind === 'box' ? boxTop : steel, x, y+height-thickness*.5, z);
+        mesh.rotation.set(-Math.atan2(ground(behind,z + .45)-ground(ahead,z - .45),.9),
+          -Math.atan2(ahead-behind,.9),0,'YXZ');
+        if (i % 3 === 1) box(group,legGeometry,support,x,y+height*.48,z);
       }
-      for (let id = Math.max(0, index - 1); id <= index + 2; id++) {
-        if (active.has(id)) continue;
-        const feature = parkFeature(id);
-        if (feature) active.set(id, makeFeature(feature));
-      }
-    },
-  };
+    }
+    const flags = kind === 'box' || kind === 'rollers' || kind === 'kicker' ? easy : orange;
+    for (const side of [-1,1]) {
+      const x = centerAt(feature,startZ) + side * (width + .32), y = ground(x,startZ);
+      box(group, markerPost, support, x, y+.47, startZ);
+      box(group, markerPanel, flags, x, y+.96, startZ);
+    }
+    scene.add(group);
+  }
 }

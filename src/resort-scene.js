@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { ground } from './snow.js';
 import { WALL_START } from './quarterpipe.js';
-import { BASE_Z, RUN_LENGTH, PARK_START, LIFT_X, PISTE_WIDTH, BLACK_START, BLACK_END, blackCenter, pisteCenter } from './resort.js';
+import { BASE_Z, RUN_LENGTH, PARK_START, LIFT_X, PISTE_WIDTH, BLACK_START, BLACK_END, RED_START, RED_END, NEEDLE_START, NEEDLE_END, blackCenter, redCenter, needleCenter, pisteCenter } from './resort.js';
 
 export function createResortScene(scene) {
   const timber = new MeshStandardMaterial({ color: 0x634739, roughness: 0.93 });
@@ -13,6 +13,7 @@ export function createResortScene(scene) {
   const snow = new MeshStandardMaterial({ color: 0xd8e4f0, roughness: 0.88 });
   const window = new MeshBasicMaterial({ color: new Color(1.20, 0.66, 0.34) });
   const iceBlue = new MeshStandardMaterial({ color: 0x17688d, roughness: 0.8, emissive: 0x08324f });
+  const red = new MeshStandardMaterial({ color: 0xa74640, roughness: .8 });
   const black = new MeshStandardMaterial({ color: 0x1f2838, roughness: 0.8 });
   const poleGeometry = new BoxGeometry(.055, 1.16, .055);
   const flagGeometry = new BoxGeometry(.24, .26, .035);
@@ -119,14 +120,19 @@ export function createResortScene(scene) {
   lodge(LIFT_X, BASE_Z - 5, 19, 12, 'BASE LIFT');
 
   trailSign(-7.6, -18, 'AFTERLIGHT BASIN', `BASE  •  ${(RUN_LENGTH/1000).toFixed(2)} km`, '#234c64', 5.9);
-  trailSign(pisteCenter(-82) - 11, -82, '←  POWDER & RAVEN', 'BLUE RUN  →', '#535178', 6.5);
+  trailSign(-8.5, -73, '←  RAVEN CHUTE', 'BLACK DIAMOND', '#222b39', 5.1);
+  trailSign(9.5, -73, 'SUNDOWN RIDGE  →', 'RED RUN', '#753636', 5.3);
+  trailSign(pisteCenter(-122) + 10.5, -122, 'BLUE RUN', 'FOLLOW THE BLUE MARKERS');
   trailSign(blackCenter(-124) - 6, -124, '◆  RAVEN CHUTE', 'LEFT  •  BLACK DIAMOND', '#222b39', 5.9);
+  trailSign(redCenter(-156) + 11, -156, 'SUNDOWN RIDGE', 'RED RUN  •  STEEP TRAVERSE', '#753636', 5.6);
+  trailSign(blackCenter(-170) - 11, -170, '◆◆  THE NEEDLE', 'LEFT  •  VERY STEEP', '#222b39', 5.2);
+  trailSign(needleCenter(-213) - 7, -213, '◆◆  THE NEEDLE', 'STEEPEST DESCENT', '#222b39', 5.2);
   trailSign(blackCenter(-163) - 8.5, -163, '◆  RAVEN CHUTE', 'STEEP DESCENT', '#222b39');
   trailSign(blackCenter(-WALL_START) - 8.5, -WALL_START + 8, 'RAVEN WALL', 'QUARTERPIPE  ←', '#222b39', 4.2);
   trailSign(pisteCenter(-224) + 13, -224, 'BLUE RUN', 'FOLLOW THE BLUE MARKERS');
   trailSign(pisteCenter(-398) + 12.5, -398, 'EAST BOWL', 'UNGROOMED  →', '#535178');
   trailSign(pisteCenter(-735) - 12, -735, 'TIMBERLINE', 'BLUE RUN  •  BASE AREA');
-  trailSign(pisteCenter(-PARK_START) + 15, -PARK_START, 'MEADOW PARK', 'JUMPS & RAIL  →', '#70503b');
+  trailSign(pisteCenter(-PARK_START) + 15, -PARK_START, 'MEADOW PARK', 'JUMPS  •  ROLLERS  •  BOXES  →', '#70503b');
   trailSign(pisteCenter(BASE_Z+200) - 11, BASE_Z+200, 'BASE AREA', 'LODGE  •  CHAIRLIFT');
   trailSign(-9, BASE_Z + 43, 'SLOW', 'BASE AREA', '#83462e', 3.6);
 
@@ -156,7 +162,9 @@ export function createResortScene(scene) {
   }
 
   markTrail(pisteCenter, PISTE_WIDTH, -23, BASE_Z + 48, 35, iceBlue);
-  markTrail(blackCenter, 6.2, -BLACK_START - 6, -BLACK_END + 16, 23, black);
+  markTrail(blackCenter, 6.2, -BLACK_START - 6, -BLACK_END + 16, 26, black);
+  markTrail(redCenter, 9.2, -RED_START - 16, -RED_END + 38, 35, red);
+  markTrail(needleCenter, 5.1, -NEEDLE_START - 22, -NEEDLE_END + 24, 24, black);
 
   return {
     collides(x, z) {

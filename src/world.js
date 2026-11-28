@@ -36,7 +36,7 @@ export function createWorld(container, initialQuality) {
   const lift = createLift(scene, ground);
   const resort = createResortScene(scene);
   const rider = createRider(scene);
-  const park = createPark(scene);
+  createPark(scene);
   let quality = initialQuality;
 
   function resize() {
@@ -65,7 +65,6 @@ export function createWorld(container, initialQuality) {
     motion.updateCamera(dt,mode);
     sky.update(state.x,state.y,state.z);
     trees.update(state.x,state.z,quality);
-    park.update(state.z);
     lift.update(state.x,state.z,dt);
     snow.update(state,dt);
     rider.update(state,dt);

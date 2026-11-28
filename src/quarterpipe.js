@@ -1,10 +1,10 @@
-import { BufferGeometry, Float32BufferAttribute, Mesh, MeshBasicMaterial } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Mesh } from 'three';
 import { blackCenter, smooth } from './resort.js';
 
 export const WALL_START = 252;
 const WALL_END = 309;
 const RADIUS = 5.25;
-const LIP = 5.08;
+const LIP = 5.02;
 const BACK = 3.5;
 const BASE_OFFSET = 0.9;
 const LIP_HEIGHT = RADIUS - Math.sqrt(RADIUS * RADIUS - LIP * LIP);
@@ -31,7 +31,7 @@ export function wallHeight(x, z) {
 export function nearWallLip(x, z) {
   if (lengthMask(-z) < 0.56) return false;
   const across = acrossWall(x, z);
-  return across >= LIP - 0.72 && across <= LIP + 0.32;
+  return across >= LIP - 0.24 && across <= LIP + 0.32;
 }
 
 export function createQuarterpipe(scene, ground, material) {
@@ -60,19 +60,4 @@ export function createQuarterpipe(scene, ground, material) {
   mesh.receiveShadow = true;
   scene.add(mesh);
 
-  // Dyed snow marks the usable part of the takeoff lip.
-  const dye = [], dyeFaces = [];
-  for (let row = 0; row <= 68; row++) {
-    const z = -WALL_START - 7 - row / 68 * (WALL_END - WALL_START - 14);
-    for (const across of [LIP - 0.22, LIP - 0.035]) {
-      const x = blackCenter(z) - BASE_OFFSET - across;
-      dye.push(x, ground(x,z) + wallHeight(x,z) + 0.058, z);
-    }
-    const a = row * 2;
-    if (row) dyeFaces.push(a-2,a,a-1,a-1,a,a+1);
-  }
-  const dyeGeometry = new BufferGeometry();
-  dyeGeometry.setAttribute('position', new Float32BufferAttribute(dye, 3));
-  dyeGeometry.setIndex(dyeFaces);
-  scene.add(new Mesh(dyeGeometry, new MeshBasicMaterial({ color: 0x76a9c3 })));
 }

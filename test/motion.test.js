@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { createMotion } from '../src/motion.js';
-import { parkFeature, parkRise } from '../src/park.js';
+import { parkFeatures, parkRise } from '../src/park.js';
 import { ground, pisteCenter } from '../src/snow.js';
-import { BASE_Z, SIDE_LIMIT, PARK_START, blackAt, blackCenter, powderAt } from '../src/resort.js';
+import { BASE_Z, SIDE_LIMIT, blackAt, blackCenter, redAt, redCenter, needleAt, needleCenter, powderAt } from '../src/resort.js';
 import { wallHeight, nearWallLip } from '../src/quarterpipe.js';
 
 function run(motion, seconds, input = {}, hz = 60) {
@@ -151,7 +151,7 @@ test('the full blue run reaches the base without excessive airtime and can resta
 });
 
 test('first kicker has a clear bypass and supports launch and landing', () => {
-  const feature = parkFeature(Math.floor(PARK_START / 94));
+  const feature = parkFeatures.find(feature => feature.kind === 'kicker');
   const bypass = createRun().motion;
   bypass.reset(18);
   const startZ = feature.startZ + 3, startX = pisteCenter(startZ);
@@ -206,8 +206,10 @@ test('the left quarterpipe launches off its lip and lets the rider turn back int
   motion.reset(24);
   Object.assign(motion.state, { x, z, y: ground(x,z) });
   let launched = false, returned = false;
-  for (let i = 0; i < 600; i++) {
-    motion.update(1 / 120, { turn: launched ? 0.6 : -1 });
+  for (let i = 0; i < 650; i++) {
+    const { x,z,travelHeading } = motion.state;
+    const aim = Math.atan2(blackCenter(z-8)-x,8);
+    motion.update(1 / 120, { turn: launched ? (aim-travelHeading)*3 : -1 });
     if (!launched && motion.state.airborne) {
       assert.ok(nearWallLip(motion.state.x,motion.state.z));
       launched = true;
@@ -220,20 +222,48 @@ test('the left quarterpipe launches off its lip and lets the rider turn back int
   assert.ok(launched && returned);
 });
 
-test('the park includes rideable rails and preserves the through lane', () => {
-  const features = Array.from({ length: 20 }, (_, i) => parkFeature(i)).filter(Boolean);
-  assert.deepEqual(new Set(features.map(feature => feature.kind)), new Set(['kicker', 'tabletop', 'rail']));
-  for (const feature of features) {
-    const z = feature.startZ - feature.approach * 0.8;
-    const center = pisteCenter(z);
-    assert.equal(parkRise(center, z), 0);
-    assert.ok(parkRise(center + feature.offset, z) > 0.3);
+test('the east red run and west double black are distinct groomed descents', () => {
+  const z = -231;
+  const centers = [needleCenter(z),blackCenter(z),pisteCenter(z),redCenter(z)];
+  assert.ok(centers.every((x,index) => index===0 || x-centers[index-1]>20));
+  assert.equal(redAt(redCenter(z),z),1);
+  assert.equal(needleAt(needleCenter(z),z),1);
+  const drop = center => ground(center(z+6),z+6) - ground(center(z-6),z-6);
+  assert.ok(drop(needleCenter) > drop(blackCenter)+1);
+  assert.ok(ground(0,0)-ground(0,BASE_Z)>450);
+});
+
+test('the quarterpipe face stays rideable below the lip', () => {
+  const motion = createRun().motion, z = -259, x = blackCenter(z)-3;
+  motion.reset(18);
+  const wall = wallHeight(x,z);
+  assert.ok(wall>0.25 && !nearWallLip(x,z));
+  Object.assign(motion.state,{ x,z,y:ground(x,z)+wall });
+  for (let i=0;i<28;i++) {
+    motion.update(1/120);
+    assert.equal(motion.state.airborne,false);
   }
-  assert.equal(parkFeature(0), null);
-  assert.equal(parkFeature(16), null);
-  const rail = features.find(feature => feature.kind === 'rail');
-  const z = rail.startZ - rail.approach - rail.deck / 2;
-  const x = pisteCenter(z) + rail.offset;
-  assert.equal(parkRise(x, z), rail.height);
-  assert.equal(parkRise(x + 0.7, z), 0);
+});
+
+test('Meadow Park has seven rideable features and keeps the groomer clear', () => {
+  assert.deepEqual(parkFeatures.map(feature => feature.kind), ['kicker','rollers','step-up','spine','tabletop','box','rail']);
+  for (const feature of parkFeatures) {
+    const z = feature.startZ - feature.approach * .50;
+    const center = pisteCenter(z);
+    assert.equal(parkRise(center,z),0);
+    const sample = feature.kind==='rollers' ? feature.startZ-feature.approach*.25 : z;
+    assert.ok(parkRise(pisteCenter(sample)+feature.offset,sample)>0.15);
+  }
+  for (const kind of ['rail','box']) {
+    const feature = parkFeatures.find(feature => feature.kind===kind);
+    const z = feature.startZ-feature.approach-feature.deck*.5;
+    const x = pisteCenter(z)+feature.offset;
+    assert.equal(parkRise(x,z),feature.height);
+    assert.equal(parkRise(x+.7,z),0);
+  }
+  const jump = parkFeatures.find(feature => feature.kind==='step-up');
+  const lipZ = jump.startZ-jump.approach, landingZ = lipZ-6;
+  const lipX = pisteCenter(lipZ)+jump.offset, landingX = pisteCenter(landingZ)+jump.offset;
+  assert.equal(parkRise(pisteCenter(lipZ-2)+jump.offset,lipZ-2),0);
+  assert.ok(ground(landingX,landingZ)+parkRise(landingX,landingZ)>ground(lipX,lipZ)+jump.height);
 });
