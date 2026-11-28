@@ -461,7 +461,8 @@ export function createRider(scene) {
     const fall=crash>0?THREE.MathUtils.smoothstep(crash,0,.31):0
     const motion=Math.min(speed/18,1)
     const bob=(Math.sin(t*7.35)+.4*Math.sin(t*12.45+.8))*.009*motion
-    const crouchTarget=.13*Math.min(speed/23,1)+Math.abs(filteredEdge)*.092+Math.max(0,(state.pitch??0)-.19)*.12
+    const crouchTarget=.13*Math.min(speed/23,1)+Math.abs(filteredEdge)*.092
+      +Math.max(0,(state.pitch??0)-.19)*.12+(state.airborne?.10:0)+(state.landing??0)*.46
     filteredCrouch=THREE.MathUtils.damp(filteredCrouch,crouchTarget,5,dt)
     contact.visible = !state.airborne && !state.onFeature
     root.position.set(state.x??0,state.y??0,state.z??0)

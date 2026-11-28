@@ -3,6 +3,7 @@ import {
   PlaneGeometry, Shape, ShapeGeometry, SRGBColorSpace,
 } from 'three';
 import { ground } from './snow.js';
+import { WALL_START } from './quarterpipe.js';
 import { BASE_Z, LIFT_X, PISTE_WIDTH, BLACK_START, BLACK_END, blackCenter, pisteCenter } from './resort.js';
 
 export function createResortScene(scene) {
@@ -120,6 +121,7 @@ export function createResortScene(scene) {
   trailSign(pisteCenter(-82) - 11, -82, '←  POWDER & RAVEN', 'BLUE RUN  →', '#535178', 6.5);
   trailSign(-23, -128, '◆  RAVEN CHUTE', 'LEFT  •  BLACK DIAMOND', '#222b39', 5.9);
   trailSign(blackCenter(-163) - 8.5, -163, '◆  RAVEN CHUTE', 'STEEP DESCENT', '#222b39');
+  trailSign(blackCenter(-WALL_START) - 8.5, -WALL_START + 8, 'RAVEN WALL', 'QUARTERPIPE  ←', '#222b39', 4.2);
   trailSign(pisteCenter(-224) + 13, -224, 'BLUE RUN', 'FOLLOW THE BLUE MARKERS');
   trailSign(pisteCenter(-398) + 12.5, -398, 'EAST BOWL', 'UNGROOMED  →', '#535178');
   trailSign(pisteCenter(-670) - 12, -670, 'BASE AREA', 'LODGE  •  CHAIRLIFT');

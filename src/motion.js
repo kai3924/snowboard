@@ -1,19 +1,25 @@
 import { Vector3, MathUtils } from 'three';
 import { ground, pisteCenter } from './snow.js';
 import { parkRise } from './park.js';
-import { BASE_Z, SIDE_LIMIT, blackAt, powderAt, smooth } from './resort.js';
+import { wallHeight, nearWallLip } from './quarterpipe.js';
+import { BASE_Z, SIDE_LIMIT, blackAt, blackCenter, powderAt, smooth } from './resort.js';
 
 const { clamp, lerp, degToRad } = MathUtils;
 const response = (rate, dt) => 1 - Math.exp(-rate * dt);
 const gravity = 9.81;
 const bailDuration = 1.55;
+const contactProbe = 0.50;
+
+function rideHeight(x,z) {
+  return ground(x,z) + wallHeight(x,z);
+}
 
 // Central differences keep the stance and gravity coupled to the actual piste,
 // including its rollers and banked shoulders.
 function slopeAt(x, z, heading) {
   const dx = Math.sin(heading) * 0.44;
   const dz = -Math.cos(heading) * 0.44;
-  return Math.atan2(ground(x - dx, z - dz) - ground(x + dx, z + dz), 0.88);
+  return Math.atan2(rideHeight(x - dx, z - dz) - rideHeight(x + dx, z + dz), 0.88);
 }
 
 export function createMotion(camera) {
@@ -22,6 +28,7 @@ export function createMotion(camera) {
   const target = new Vector3();
   const focus = new Vector3();
   let trackHeading, powderWeight, brakeAmount, fallTime, brakeSide, verticalSpeed, surfaceSpeed;
+  let wallFlight = false;
   let orbitYaw, orbitPitch, lookIdle, cameraYaw, lastMode, cameraTime;
 
   function placeOnPiste(z, speed) {
@@ -29,6 +36,7 @@ export function createMotion(camera) {
     trackHeading = Math.atan2(pisteCenter(z - 2) - pisteCenter(z + 2), 4);
     powderWeight = brakeAmount = fallTime = verticalSpeed = surfaceSpeed = 0;
     brakeSide = 1;
+    wallFlight = false;
     Object.assign(state, {
       x, z, y: ground(x, z), speed, heading: trackHeading, travelHeading: trackHeading,
       pitch: slopeAt(x, z, trackHeading), roll: -slopeAt(x, z, trackHeading + Math.PI / 2),
@@ -89,8 +97,14 @@ export function createMotion(camera) {
       - 0.28 * Math.sin(trackHeading) * (1 - edge);
     const sideBank = smooth(SIDE_LIMIT - 12, SIDE_LIMIT, Math.abs(state.x));
     if (!state.airborne) {
-      trackHeading = clamp(trackHeading + (yawRate + fallLine - 1.5 * sideBank * Math.sign(state.x)) * dt,
+      const rollback = speed < 3 && trackHeading < 0.3 && wallHeight(state.x,state.z) > 0.25 ? 1.9 : 0;
+      trackHeading = clamp(trackHeading + (yawRate + fallLine + rollback - 1.5 * sideBank * Math.sign(state.x)) * dt,
         -1.32, 1.32);
+    } else if (wallFlight) {
+      // Let the rider turn toward the chute during a wall transfer.
+      const centerOffset = blackCenter(state.z) - state.x;
+      const returnHeading = clamp(centerOffset * 0.14 + turn * 0.20, -0.32, 0.72);
+      trackHeading = lerp(trackHeading, returnHeading, response(6.4,dt));
     }
     state.travelHeading = trackHeading;
     state.slip = lerp(state.slip, skid * state.edge + brakeSide * brakeAmount * 0.92,
@@ -111,24 +125,47 @@ export function createMotion(camera) {
     state.speed = clamp(speed + acceleration * dt, 0, Math.min(31.5 + 6.5 * blackRun, baseSpeed));
 
     const path = (state.speed + speed) * 0.5 * dt;
-    const planar = state.airborne ? path : path * Math.cos(pitch);
-    state.x = clamp(state.x + planar * Math.sin(trackHeading), -SIDE_LIMIT, SIDE_LIMIT);
-    state.z = Math.max(BASE_Z, state.z - planar * Math.cos(trackHeading));
+    const horizontalSpeed = state.airborne ? path / dt : path * Math.cos(pitch) / dt;
+    const forwardX = Math.sin(trackHeading), forwardZ = -Math.cos(trackHeading);
+    const priorX = state.x, priorZ = state.z;
+    state.x = clamp(priorX + horizontalSpeed * dt * forwardX, -SIDE_LIMIT, SIDE_LIMIT);
+    state.z = Math.max(BASE_Z, priorZ + horizontalSpeed * dt * forwardZ);
     const rise = parkRise(state.x, state.z);
-    const surface = ground(state.x, state.z) + rise;
+    const surface = rideHeight(state.x, state.z) + rise;
     state.landing = Math.max(0, state.landing - dt);
-    if (!state.airborne && state.onFeature && state.y - surface > Math.max(0.12, speed * dt * 0.40)) {
-      state.airborne = true;
-      verticalSpeed = clamp(surfaceSpeed, -4, 9);
+    if (!state.airborne) {
+      const offLip = state.onFeature && state.y - surface > Math.max(0.12, speed * dt * 0.40);
+      if (offLip) {
+        verticalSpeed = clamp(surfaceSpeed, -4, 9);
+        state.airborne = true;
+      } else if (!state.onFeature && rise < 0.04 && horizontalSpeed > 6) {
+        // Contact can push the board up, but cannot pull it down over a crest.
+        const probeX = forwardX * contactProbe, probeZ = forwardZ * contactProbe;
+        const uphill = rideHeight(priorX - probeX, priorZ - probeZ);
+        const downhill = rideHeight(priorX + probeX, priorZ + probeZ);
+        const curvature = (uphill + downhill - 2 * state.y) / (contactProbe * contactProbe);
+        const contactAcceleration = -gravity * (1 + 0.25 * powderWeight);
+        const tangentSpeed = (downhill - uphill) * horizontalSpeed / (2 * contactProbe);
+        if (curvature * horizontalSpeed ** 2 < contactAcceleration &&
+            state.y + (tangentSpeed - gravity * dt * 0.5) * dt > surface) {
+          wallFlight = forwardX < -0.18 && nearWallLip(state.x,state.z);
+          verticalSpeed = wallFlight ? clamp(tangentSpeed, 4.3, 6.2) : tangentSpeed;
+          state.airborne = true;
+        }
+      }
+      if (state.airborne) state.speed = wallFlight ? Math.min(18, horizontalSpeed) : horizontalSpeed;
     }
     if (state.airborne) {
+      state.y += (verticalSpeed - gravity * dt * 0.5) * dt;
       verticalSpeed -= gravity * dt;
-      state.y += verticalSpeed * dt;
       if (state.y <= surface) {
         state.airborne = false;
-        if (verticalSpeed < -1.5) state.landing = 0.28;
+        wallFlight = false;
+        const surfacePitch = slopeAt(state.x, state.z, trackHeading);
+        const impact = Math.max(0, -verticalSpeed * Math.cos(surfacePitch) - state.speed * Math.sin(surfacePitch));
+        if (impact > 0.9) state.landing = clamp(impact * 0.069, 0.10, 0.34);
         state.y = surface;
-        surfaceSpeed = 0;
+        surfaceSpeed = -state.speed * Math.sin(surfacePitch);
       }
     } else {
       surfaceSpeed = clamp((surface - state.y) / dt, -12, 12);
@@ -144,8 +181,8 @@ export function createMotion(camera) {
     state.bump = lerp(state.bump, clamp((boardPitch - state.pitch) * 3.2, -0.18, 0.18),
       response(6, dt));
     state.pitch = lerp(state.pitch, boardPitch, response(13, dt));
-    state.roll = lerp(state.roll, -slopeAt(state.x, state.z, state.heading + Math.PI / 2),
-      response(10, dt));
+    const boardRoll = state.airborne ? 0 : -slopeAt(state.x, state.z, state.heading + Math.PI / 2);
+    state.roll = lerp(state.roll, boardRoll, response(state.airborne ? 8 : 10, dt));
 
     if (state.z <= BASE_Z) {
       state.y = surface;

@@ -1,8 +1,14 @@
 import * as THREE from 'three';
+import { createQuarterpipe, wallHeight } from './quarterpipe.js';
 
 import { BASE_Z, SIDE_LIMIT, PISTE_WIDTH, POWDER_EDGE, pisteCenter, pisteCenterGLSL, blackRunGLSL, blackCenter, BLACK_START, BLACK_END, powderAt, smooth } from './resort.js';
 
 export { pisteCenter };
+
+function roller(depth, crest, radius, height) {
+  const position = (depth - crest) / radius;
+  return height * Math.max(0, 1 - position * position) ** 3;
+}
 
 export function ground(x, z) {
   const lateral = x - pisteCenter(z);
@@ -10,7 +16,8 @@ export function ground(x, z) {
   const depth = -z;
   const plateau = 1 - smooth(830, 925, depth);
   const apron = Math.max(0, depth - 845);
-  const descent = 0.215 * Math.max(BASE_Z - 38, z) + 0.0009 * Math.min(apron, 113) ** 2;
+  const descent = 0.215 * Math.max(BASE_Z - 38, z) + 0.0009 * Math.min(apron, 113) ** 2
+    - 11.8 * smooth(248, 296, depth) - 14.5 * smooth(515, 565, depth) - 11.6 * smooth(708, 753, depth);
   const pitchChanges = smooth(30, 120, depth) * (3.45 * Math.sin(z * 0.019) + 2.55 * Math.sin(z * 0.0086));
   const roll = (pitchChanges + 0.82 * Math.sin(z * 0.070) + 0.81 * Math.sin(z * 0.036)
     + 0.19 * Math.sin(z * 0.084 + x * 0.062)) * plateau;
@@ -22,7 +29,11 @@ export function ground(x, z) {
     + 0.36 * Math.sin(x * 0.57 - z * 0.18) + 1.66 * smooth(20, 54, Math.abs(lateral))
     * (0.55 + 0.45 * Math.sin(x * 0.071 - z * 0.043));
   const ridge = 12 * smooth(SIDE_LIMIT - 20, SIDE_LIMIT + 33, Math.abs(x));
-  return descent + roll + chute + ridge + drifts * bowl;
+  const rollovers = roller(depth, 72, 10, 1.07) + roller(depth, 235, 12, 1.38)
+    + roller(depth, 496, 14, 1.83) + roller(depth, 689, 14, 1.63);
+  const pillows = (0.34 * Math.sin(x * .77 - z * .39) + 0.32 * Math.sin(x * .48 + z * .31))
+    * smooth(23, 31, Math.abs(lateral));
+  return descent + roll + chute + ridge + rollovers + (drifts + pillows) * bowl;
 }
 
 // The RGBA grain tile packs cloud-like snow variation, two intermediate
@@ -212,21 +223,30 @@ function makeSnowMaterial(grain, track, riderPos) {
         float seamDist = abs(fract(pass+.5)-.5);
         float seam = (1.-smoothstep(.002,.017+min(.035,fwidth(pass)),seamDist))
           * (1.-soft) * (1.-smoothstep(.015,.10,fwidth(pass)));
-        float wind = texture2D(snowGrain, p*vec2(.042,.155) + broad.rg*.025).g-.5;
+        // Wind crust and grains sit on different scales from the corduroy.
+        vec2 windAxes = mat2(.87,.49,-.49,.87) * p;
+        vec2 driftUv = windAxes * vec2(.095,.29) + broad.rg*.082;
+        vec4 drift = texture2D(snowGrain, driftUv);
+        vec4 crust = texture2D(snowGrain, p*vec2(.67,.84));
+        float windDepth = smoothstep(.30,.73,drift.r*.37 + drift.g*.63);
+        float grainDepth = smoothstep(.43,.72,crust.g*.36+crust.b*.64);
         float lane = texture2D(snowGrain, vec2(p.x*.105,p.y*.010)).g-.5;
 
-        vec3 albedo = mix(vec3(.75,.822,.945),vec3(.808,.874,.971),soft);
-        albedo *= 1.+(broad.r-.5)*.17+(grain.b-.5)*.047+soft*wind*.145
+        vec3 albedo = mix(vec3(.75,.822,.945),vec3(.81,.875,.97),soft);
+        albedo *= 1.+(broad.r-.5)*.17+(grain.b-.5)*.047
                     +lane*.074*(1.-soft)+ripple*.056*ribs-seam*.072;
-        albedo *= 1.-mix(.21,.33,soft)*cut.r + .10*cut.g;
-        // Cool wind-packed drifts define the untracked bowls outside the groomer.
-        albedo *= mix(vec3(1.),vec3(.87,.93,1.),soft * (.32 + .18 * broad.g));
+        albedo *= 1.-mix(.21,.35,soft)*cut.r + .10*cut.g;
+        albedo *= mix(vec3(1.), mix(vec3(.70,.79,.90),vec3(1.06,1.07,1.07),windDepth)
+          * (1.+.16*(grainDepth-.5)), soft);
         diffuseColor.rgb *= albedo;
       `)
       .replace('#include <normal_fragment_maps>', `
         #include <normal_fragment_maps>
-        vec2 grainslope = (grain.gb-.5) * mix(.09,.20,soft);
-        vec2 reliefSlope = vec2(cordSlope*.22,0.) + grainslope - clamp(cutSlope,vec2(-.62),vec2(.62));
+        vec2 grainslope = (grain.gb-.5) * mix(.09,.17,soft);
+        vec2 crustSlope = vec2(texture2D(snowGrain,driftUv+vec2(.014,0.)).g,
+          texture2D(snowGrain,driftUv+vec2(0.,.014)).g)-drift.g;
+        vec2 powderSlope = soft*(mat2(.87,-.49,.49,.87)*crustSlope * 1.1 + (crust.gb-.5)*.30);
+        vec2 reliefSlope = vec2(cordSlope*.22,0.) + grainslope + powderSlope - clamp(cutSlope,vec2(-.62),vec2(.62));
         normal = normalize(normal + mat3(viewMatrix)*vec3(reliefSlope.x,0.,reliefSlope.y));
       `)
       .replace('#include <opaque_fragment>', `
@@ -234,7 +254,9 @@ function makeSnowMaterial(grain, track, riderPos) {
         outgoingLight += vec3(.50,.235,.066)*pool*(1.+.11*cordSlope-.24*cut.r);
         float crystal = texture2D(snowGrain,p*1.82+vec2(.00034)*snowRider.y).a;
         float sparkle = smoothstep(.88,.99,crystal)*(1.-smoothstep(5.,21.,length(vViewPosition)));
-        outgoingLight += vec3(.30,.32,.36)*sparkle*(.45+pool);
+        float crustSparkle = smoothstep(.69,.91,crust.a)*(1.-smoothstep(4.,19.,length(vViewPosition)));
+        outgoingLight += vec3(.30,.32,.36)*sparkle*(.45+pool)
+          + vec3(.27,.32,.40)*soft*crustSparkle;
         #include <opaque_fragment>
       `);
   };
@@ -242,7 +264,7 @@ function makeSnowMaterial(grain, track, riderPos) {
 }
 
 const CHUNK = 48;
-const Z_STEPS = 48;
+const Z_STEPS = 60;
 const LATERAL = [-264,-195,-160,-136,-114];
 for (let i = -100; i < -24; i += 2) LATERAL.push(i);
 for (let i = -24; i <= 24; i += 0.75) LATERAL.push(i);
@@ -343,7 +365,7 @@ function makeSpray(scene) {
       const outward = (s.powder?.4:.2)+scale*(.2+force)*(2.4+3.9*b);
       xyz[p]=s.x-sx*alongBoard+cz*sign*.17;
       xyz[p+2]=s.z+cz*alongBoard+sx*sign*.17;
-      xyz[p+1]=ground(xyz[p],xyz[p+2])+.05;
+      xyz[p+1]=ground(xyz[p],xyz[p+2])+wallHeight(xyz[p],xyz[p+2])+.05;
       velocity[p]=cz*sign*outward + sx*(s.speed*.13-b);
       velocity[p+2]=sx*sign*outward - cz*(s.speed*.13-b);
       velocity[p+1]=.5+c*(1.5+force*3.9+(s.powder?1.1:0));
@@ -356,7 +378,7 @@ function makeSpray(scene) {
       if (age[i]>=life[i]) {age[i]=-1; alpha[i]=0; continue;}
       velocity[p+1]-=6.8*dt;
       xyz[p]+=velocity[p]*dt; xyz[p+1]+=velocity[p+1]*dt; xyz[p+2]+=velocity[p+2]*dt;
-      if (xyz[p+1] < ground(xyz[p],xyz[p+2])-.04) { age[i]=-1; alpha[i]=0; continue; }
+      if (xyz[p+1] < ground(xyz[p],xyz[p+2])+wallHeight(xyz[p],xyz[p+2])-.04) { age[i]=-1; alpha[i]=0; continue; }
       const t=age[i]/life[i];
       alpha[i]=.88*(1.-t*t);
       size[i]*=1+dt*1.25; live=true;
@@ -371,6 +393,7 @@ function makeSpray(scene) {
 export function createSnow(scene) {
   const track=makeTrack(), riderPos=new THREE.Vector2();
   const material=makeSnowMaterial(makeGrain(), track.tex, riderPos);
+  createQuarterpipe(scene, ground, material);
   const chunks=new Map(), free=[], spray=makeSpray(scene);
   let last=null;
   function stream(z) {
