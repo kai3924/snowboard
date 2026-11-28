@@ -208,13 +208,14 @@ export function createMotion(camera) {
       const dx = Math.sin(yaw), dz = -Math.cos(yaw);
       if (firstPerson) {
         // Keep the rider's viewpoint attached to the stance at every speed.
-        const setback = 0.10;
-        eye.set(s.x - Math.sin(s.heading) * setback,
-          s.y + 0.81 - pace * 0.05 - s.landing * 0.20 - (s.crash ? 0.23 : 0),
-          s.z + Math.cos(s.heading) * setback);
-        const aimPitch = clamp(-0.42 + orbitPitch - s.pitch * 0.23, -1.45, 0.30);
+        const forward = 0.19;
+        const toeside = 0.33;
+        eye.set(s.x + Math.sin(s.heading) * forward + Math.cos(s.heading) * toeside,
+          s.y + 1.42 - pace * 0.08 - s.landing * 0.20 - (s.crash ? 0.35 : 0),
+          s.z - Math.cos(s.heading) * forward + Math.sin(s.heading) * toeside);
+        const aimPitch = clamp(-0.68 + orbitPitch - s.pitch * 0.23, -1.45, 0.30);
         target.set(eye.x + dx * 14, eye.y + Math.tan(aimPitch) * 14, eye.z + dz * 14);
-        fov = 79 + pace * 6;
+        fov = 86 + pace * 4;
       } else {
         const reach = 3.65 + pace * 0.65 + (s.crash ? 0.32 : 0);
         eye.set(s.x - dx * reach, 0, s.z - dz * reach);

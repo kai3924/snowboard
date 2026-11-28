@@ -102,7 +102,8 @@ test('rider view shows the front boot at speed and both boots when looking down'
   }
   const { x, y, z, pitch, heading, roll, speed } = motion.state;
   assert.ok(speed * 3.6 > 90);
-  assert.ok(Math.hypot(camera.position.x - x, camera.position.z - z) < 0.12);
+  assert.ok(camera.position.y - y > 1.3 && camera.position.y - y < 1.5);
+  assert.ok(Math.hypot(camera.position.x - x, camera.position.z - z) < 0.4);
   const boardPose = new Euler(-pitch, -heading, roll, 'YXZ');
   const origin = new Vector3(x, y, z);
   const leadingBoot = new Vector3(0, 0.15, -0.30).applyEuler(boardPose).add(origin);

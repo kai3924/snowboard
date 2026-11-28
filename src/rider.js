@@ -134,7 +134,7 @@ function makeMaterials() {
   }
 }
 
-function makeJacket(body, m) {
+function makeJacket(body, m, waist) {
   const rows = [
     [-0.093, 0.172, 0.137, 0.014], [-0.087, 0.198, 0.155, 0.016],
     [-0.073, 0.202, 0.156, 0.016], [-0.057, 0.198, 0.155, 0.014],
@@ -145,7 +145,7 @@ function makeJacket(body, m) {
     [0.420, 0.230, 0.147, -0.006], [0.453, 0.212, 0.137],
     [0.482, 0.158, 0.115], [0.491, 0.108, 0.094]
   ]
-  shell(body, m.jacket, rows, (p, a, j, n) => {
+  const drapeShell = (p, a, j, n) => {
     // A dropped rear hem and broad diagonal buckles where shell fabric bunches at the hip.
     p[1] -= Math.max(0, Math.sin(a)) * 0.027 * Math.max(0, 1 - j / 8)
     p[1] += Math.sin(a * 2 + 0.9) * 0.009 * Math.sin(Math.PI * j / n)
@@ -153,7 +153,11 @@ function makeJacket(body, m) {
       0.018 * Math.cos(a * 3.1 - j * 0.27)) * (1 - 0.5 * j / n)
     p[0] *= drape
     p[2] *= drape
-  })
+  }
+  shell(body, m.jacket, rows, drapeShell)
+  // Rider view keeps the jacket hem over the connected hips.
+  const hem = shell(waist, m.jacket, rows.slice(0, 8), (p,a,j) => drapeShell(p,a,j,rows.length))
+  hem.visible = false
   // Yoke stitched through the back and around both shoulder blades.
   cord(body, m.panel, [[-.206,.38,.083],[-.162,.366,.133],[-.06,.352,.159],[.06,.352,.159],[.164,.37,.134],[.206,.386,.08]], .003)
   cord(body, m.panel, [[-.17,-.061,.104],[-.10,-.09,.152],[0,-.094,.172],[.10,-.085,.151],[.175,-.063,.102]], .003)
@@ -181,6 +185,7 @@ function makeJacket(body, m) {
   const tab = part(body, new THREE.BoxGeometry(.017,.027,.004), m.panel)
   tab.position.set(.16,-.05,.124)
   tab.rotation.y = .68
+  return hem
 }
 
 function makeHead(body, m) {
@@ -430,8 +435,9 @@ export function createRider(scene) {
   const rig=group(root), body=group(rig)
   const board=makeBoard(rig,m)
   board.name='Board, boots and bindings'
-  makeJacket(body,m)
-  const hips=ellipsoid(body,m.pant,[0,-.032,.024],[.185,.14,.134])
+  const waist=group(body)
+  const hem=makeJacket(body,m,waist)
+  const hips=ellipsoid(waist,m.pant,[0,-.032,.024],[.185,.14,.134])
   hips.rotation.x=.03
   const head=makeHead(body,m)
   batch(head)
@@ -441,15 +447,13 @@ export function createRider(scene) {
   const legMat=m.pant.clone()
   legMat.vertexColors=true
   const arms=makeArms(body,m,armMat)
-  // The rider camera looks over the boots. Keep the close-up trouser and
-  // torso meshes out of its path while retaining the articulated board.
-  const trousers=group(rig)
   const legs=[-1,1].map(side=>({
     side,
     ankle:v(-.022,.171,side*.300),
     hip:v(),knee:v(),axis:v(),flex:v(),
-    fit:makeSleeve(trousers,legMat,'leg',side)
+    fit:makeSleeve(rig,legMat,'leg',side)
   }))
+  const upperBody=body.children.filter(child=>child!==waist)
   let filteredEdge=0, filteredCrouch=0, elapsed=0, lastZ=null
   function update(state,dt=1/60){
     dt=Number.isFinite(dt)?THREE.MathUtils.clamp(dt,0,.1):1/60
@@ -512,5 +516,11 @@ export function createRider(scene) {
     }
   }
   update({x:0,y:0,z:0,pitch:.21},0)
-  return {update, setRiderView(enabled) { body.visible = trousers.visible = !enabled }}
+  return {
+    update,
+    setRiderView(enabled) {
+      for (const part of upperBody) part.visible = !enabled
+      hem.visible = enabled
+    }
+  }
 }
