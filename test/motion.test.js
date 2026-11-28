@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { createMotion } from '../src/motion.js';
+import { ground } from '../src/snow.js';
+
+function run(motion, seconds, input = {}, hz = 60) {
+  for (let i = 0; i < Math.round(seconds * hz); i++) {
+    motion.update(1 / hz, input);
+  }
+}
+
+function createRun() {
+  const camera = new PerspectiveCamera(53, 16 / 9, 0.1, 2000);
+  return { camera, motion: createMotion(camera) };
+}
+
+test('gravity advances the board along the live terrain at comparable rates across displays', () => {
+  const low = createRun().motion;
+  const high = createRun().motion;
+  run(low, 12, {}, 30);
+  run(high, 12, {}, 144);
+  assert.ok(low.state.speed > 8 && low.state.z < -50);
+  assert.ok(Math.abs(low.state.y - ground(low.state.x, low.state.z)) < 1e-6);
+  assert.ok(Math.abs(low.state.z - high.state.z) < 0.25);
+  assert.ok(Math.abs(low.state.speed - high.state.speed) < 0.05);
+});
+
+test('opposite edges carve in opposite directions and scrub speed', () => {
+  const results = [-1, 0, 1].map(turn => {
+    const { motion } = createRun();
+    run(motion, 10);
+    run(motion, 1.6, { turn });
+    return motion.state;
+  });
+  const [left, straight, right] = results;
+  assert.ok(right.heading - left.heading > 0.65 && right.x - left.x > 4);
+  assert.ok(left.edge < -0.9 && right.edge > 0.9);
+  assert.ok(left.turnLean < 0 && right.turnLean > 0);
+  assert.ok(left.speed < straight.speed - 0.5 && right.speed < straight.speed - 0.5);
+});
+
+test('braking skids the board to a stop and releasing allows it to descend again', () => {
+  const { motion } = createRun();
+  run(motion, 12);
+  const speed = motion.state.speed;
+  run(motion, 2, { brake: true });
+  assert.ok(motion.state.speed < speed * 0.7);
+  assert.ok(Math.abs(motion.state.slip) > 0.6);
+  run(motion, 6, { brake: true });
+  assert.ok(motion.state.speed < 0.1);
+  run(motion, 2);
+  assert.ok(motion.state.speed > 1);
+});
+
+test('a collision animates a fall and respawns on the course, while reset restarts distance', () => {
+  const { motion } = createRun();
+  run(motion, 5);
+  motion.update(1 / 60, {}, () => true);
+  assert.ok(motion.state.crash > 0 && !motion.state.riding);
+  const distance = motion.state.distance;
+  run(motion, 1);
+  assert.ok(motion.state.crash > 0.55 && motion.state.crash < 1);
+  run(motion, 0.7);
+  assert.ok(motion.state.riding && motion.state.crash === 0);
+  assert.ok(motion.state.distance >= distance);
+  motion.reset();
+  assert.equal(motion.state.distance, 0);
+  assert.equal(motion.state.z, 0);
+  assert.equal(motion.state.speed, 0);
+});
+
+test('title framing, mouse orbit, idle recenter and pause preserve the intended camera pose', () => {
+  const { motion, camera } = createRun();
+  motion.updateCamera(1 / 60, 'title');
+  camera.updateMatrixWorld();
+  const rider = new Vector3(motion.state.x, motion.state.y + 0.75, motion.state.z).project(camera);
+  assert.ok(rider.x > 0.2 && rider.x < 0.6 && Math.abs(rider.y) < 0.5);
+  motion.reset();
+  motion.updateCamera(1 / 60, 'playing');
+  const centered = camera.position.clone();
+  motion.look(180, 75);
+  for (let i = 0; i < 40; i++) motion.updateCamera(1 / 60, 'playing');
+  assert.ok(camera.position.distanceTo(centered) > 0.8);
+  for (let i = 0; i < 280; i++) motion.updateCamera(1 / 60, 'playing');
+  assert.ok(camera.position.distanceTo(centered) < 0.03);
+  const frozen = camera.position.clone();
+  motion.updateCamera(1, 'paused');
+  assert.ok(camera.position.equals(frozen));
+});

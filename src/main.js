@@ -1,0 +1,168 @@
+import './style.css';
+import { icon } from './icons.js';
+import { createAudio } from './audio.js';
+
+const $ = selector => document.querySelector(selector);
+const body = document.body;
+const viewport = $('#viewport');
+const modal = $('#modal');
+const content = $('#dialog-content');
+const startButton = $('#start');
+const keys = new Set();
+const held = new Set();
+const audio = createAudio();
+const supportsTouch = matchMedia('(pointer:coarse)').matches;
+let mode = 'title', panel = '', world, worldPromise, lastFrame = 0, pendingStart = false;
+let noticeTimer, drag = null;
+let quality = readSetting('quality') === 'ultra' ? 'ultra' : 'high';
+let muted = readSetting('muted') === 'true';
+let hadLock = false;
+const speedText = $('#speed'), distanceText = $('#distance'), unitText = $('#distance-unit');
+for (const item of document.querySelectorAll('i[data-icon]')) item.innerHTML = icon(item.dataset.icon);
+
+function readSetting(key) { try { return localStorage.getItem('ridgeline.'+key); } catch { return null; } }
+function writeSetting(key,value) { try { localStorage.setItem('ridgeline.'+key,value); } catch {} }
+function soundUI() {
+  audio.setMuted(muted);
+  const button = $('#sound-toggle');
+  button.innerHTML = '<i data-icon>'+icon(muted?'mute':'sound')+'</i>';
+  button.setAttribute('aria-label',muted?'Enable sound':'Mute sound');
+  button.title = muted?'Enable sound':'Mute sound';
+}
+soundUI();
+
+function setMode(value) { mode=value; body.dataset.mode=value; }
+function clearInput() { keys.clear(); held.clear(); drag=null; }
+function notify(message,ms=2400) {
+  const el=$('#notice'); el.textContent=message; el.classList.add('visible');
+  clearTimeout(noticeTimer); noticeTimer=setTimeout(()=>el.classList.remove('visible'),ms);
+}
+function loadWorld() {
+  if (!worldPromise) worldPromise = import('./world.js').then(({createWorld})=>{
+    world=createWorld(viewport,quality);
+    world.render(0,'title');
+    return world;
+  }).catch(err=>{ worldPromise=undefined; console.error('Unable to start slope',err); throw err; });
+  return worldPromise;
+}
+function lockMouse() {
+  if (supportsTouch || !viewport.requestPointerLock || document.pointerLockElement) return;
+  try { viewport.requestPointerLock()?.catch(()=>{}); } catch {}
+}
+function releaseMouse() { if (document.pointerLockElement) document.exitPointerLock?.(); }
+function closePanel() { if(modal.open) modal.close(); panel=''; }
+function showPanel(name) {
+  panel=name;
+  if (name==='controls') {
+    content.innerHTML='<h2>Controls</h2><dl class="key-list"><div><dt>Carve left / right</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Brake</dt><dd><kbd>↓</kbd></dd></div><div><dt>Look around</dt><dd><kbd>Mouse</kbd></dd></div><div><dt>Reset to the top</dt><dd><kbd>R</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl><p class="dialog-note">Hold an edge for a deeper carve. Release it to point downhill and build speed.'+(supportsTouch?' Use the on-screen arrows to carve and drag the slope to look around.':'')+'</p>';
+  } else if (name==='settings') {
+    content.innerHTML='<h2>Settings</h2><div class="setting-line"><span>Graphics quality</span><div class="segmented" aria-label="Graphics quality"><button data-quality="high">High</button><button data-quality="ultra">Ultra</button></div></div><div class="setting-line"><span>Mountain audio</span><div class="segmented" aria-label="Mountain audio"><button data-sound="on">On</button><button data-sound="off">Off</button></div></div>';
+    syncSettings();
+  } else if (name==='paused') {
+    content.innerHTML='<h2>Run paused.</h2><div class="pause-actions"><button class="primary" data-action="resume">Resume run <i data-icon>'+icon('arrow')+'</i></button><button class="secondary" data-action="restart">Restart at the top</button><button class="secondary" data-action="settings">Settings</button><button class="secondary" data-action="leave">Back to title</button></div>';
+  } else if (name==='error') {
+    content.innerHTML='<h2>Slope unavailable</h2><p class="dialog-note">The 3D scene could not start. Enable hardware acceleration in your browser and try again.</p>';
+  }
+  if (!modal.open) modal.showModal();
+}
+function syncSettings() {
+  for(const btn of content.querySelectorAll('[data-quality]')) btn.setAttribute('aria-pressed',String(quality===btn.dataset.quality));
+  for(const btn of content.querySelectorAll('[data-sound]')) btn.setAttribute('aria-pressed',String((!muted)===(btn.dataset.sound==='on')));
+}
+function back() {
+  if(mode==='paused' && panel!=='paused') showPanel('paused');
+  else if(mode==='paused') resume();
+  else closePanel();
+}
+function pause() {
+  if(mode!=='playing') return;
+  setMode('paused'); clearInput(); audio.pause(); releaseMouse(); showPanel('paused');
+}
+function resume() {
+  closePanel(); clearInput(); setMode('playing'); lastFrame=performance.now();
+  audio.start(); lockMouse();
+}
+function resetRun() {
+  world.reset(); clearInput(); updateHUD(); notify('Back at the summit');
+}
+function leave() {
+  setMode('title'); closePanel(); releaseMouse(); audio.pause(); clearInput(); world.reset(); startButton.focus();
+}
+function updateHUD() {
+  const {speed,distance} = world.state;
+  speedText.textContent=String(Math.round(speed*3.6));
+  distanceText.textContent=distance<1000?String(Math.floor(distance)):(distance/1000).toFixed(2);
+  unitText.textContent=distance<1000?'m':'km';
+}
+async function start() {
+  if(pendingStart||mode!=='title') return;
+  pendingStart=true; startButton.disabled=true; startButton.querySelector('span').textContent='Opening slope';
+  audio.start(); lockMouse();
+  try {
+    await loadWorld();
+    closePanel(); clearInput(); world.reset(); setMode('playing'); lastFrame=performance.now(); updateHUD();
+    world.render(0,'playing');
+    if(!supportsTouch) notify('← → Carve    ·    ↓ Brake    ·    Mouse to look',3800);
+  } catch { setMode('title'); releaseMouse(); audio.pause(); showPanel('error'); }
+  finally { pendingStart=false; startButton.disabled=false; startButton.querySelector('span').textContent='Start run'; }
+}
+startButton.onclick=start;
+$('#help').onclick=()=>showPanel('controls');
+$('#options').onclick=()=>{ if(mode==='playing') pause(); showPanel('settings'); };
+$('#sound-toggle').onclick=()=>{ muted=!muted; writeSetting('muted',muted); soundUI(); };
+$('#pause').onclick=pause;
+$('#close-modal').onclick=back;
+modal.addEventListener('cancel',e=>{e.preventDefault();back();});
+modal.addEventListener('click',e=>{
+  if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)back();return;}
+  const b=e.target.closest('button'); if(!b)return;
+  if(b.dataset.quality){quality=b.dataset.quality;writeSetting('quality',quality);world?.setQuality(quality);syncSettings();}
+  if(b.dataset.sound){muted=b.dataset.sound==='off';writeSetting('muted',muted);soundUI();syncSettings();}
+  if(b.dataset.action==='resume')resume();
+  if(b.dataset.action==='restart'){resetRun();resume();}
+  if(b.dataset.action==='settings')showPanel('settings');
+  if(b.dataset.action==='leave')leave();
+});
+window.addEventListener('keydown',e=>{
+  if(mode!=='playing') return;
+  if(['ArrowLeft','ArrowRight','ArrowDown','KeyA','KeyD','KeyS','KeyR','Escape','KeyP'].includes(e.code)) {
+    e.preventDefault(); keys.add(e.code);
+    if(e.repeat)return;
+    if(e.code==='KeyR')resetRun();
+    if(e.code==='Escape'||e.code==='KeyP')pause();
+  }
+});
+window.addEventListener('keyup',e=>keys.delete(e.code));
+window.addEventListener('blur',()=>{clearInput();if(mode==='playing')pause();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='playing')pause();});
+document.addEventListener('pointerlockchange',()=>{
+  const locked=document.pointerLockElement===viewport;
+  if(hadLock&&!locked&&mode==='playing')pause();
+  hadLock=locked;
+});
+document.addEventListener('mousemove',e=>{if(mode==='playing'&&document.pointerLockElement===viewport)world.look(e.movementX,e.movementY);});
+viewport.addEventListener('pointerdown',e=>{ if(mode!=='playing')return; if(!supportsTouch)lockMouse(); if(!document.pointerLockElement){drag={id:e.pointerId,x:e.clientX,y:e.clientY};viewport.setPointerCapture(e.pointerId);} });
+viewport.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId||document.pointerLockElement)return;world.look(e.clientX-drag.x,e.clientY-drag.y);drag.x=e.clientX;drag.y=e.clientY;});
+viewport.addEventListener('lostpointercapture',()=>{drag=null;});
+for(const b of document.querySelectorAll('[data-hold]')){
+  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);held.add(b.dataset.hold);});
+  b.addEventListener('lostpointercapture',()=>held.delete(b.dataset.hold));
+}
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt=Math.min(Math.max(0,(now-lastFrame)/1000),.15);lastFrame=now;
+  if(mode!=='playing'||!world)return;
+  const left=keys.has('ArrowLeft')||keys.has('KeyA')||held.has('left');
+  const right=keys.has('ArrowRight')||keys.has('KeyD')||held.has('right');
+  const priorCrash=world.state.crash;
+  const priorBump=world.state.bump;
+  world.update(dt,{turn:Number(right)-Number(left),brake:keys.has('ArrowDown')||keys.has('KeyS')||held.has('brake')});
+  if(!priorCrash&&world.state.crash){audio.crash();notify('Caught an edge · recovering',1600);}
+  if(priorCrash&&!world.state.crash)audio.land();
+  else if(priorBump>.015&&world.state.bump<-.012)audio.land();
+  world.render(dt,'playing');audio.update(world.state,dt);updateHUD();
+}
+window.addEventListener('resize',()=>{world?.resize();if(mode==='paused')world?.render(0,'paused');});
+requestAnimationFrame(tick);
+// Prepare the first frame while the rider reads the title, after the poster can paint.
+window.addEventListener('load',()=>setTimeout(()=>{if(!worldPromise)loadWorld().catch(()=>{});},350));

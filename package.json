@@ -1,0 +1,21 @@
+{
+  "name": "afterlight-basin",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "5.2.8",
+    "@fontsource/dm-sans": "5.2.8",
+    "@fontsource/instrument-serif": "5.2.7",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "vite": "7.2.2",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}
