@@ -1,5 +1,6 @@
 import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, MathUtils, Mesh, MeshStandardMaterial } from 'three';
 import { ground, pisteCenter } from './snow.js';
+import { BASE_Z } from './resort.js';
 
 const spacing = 94;
 const styles = [
@@ -15,7 +16,7 @@ function random(index, seed) {
 }
 
 export function parkFeature(index) {
-  if (index < 0 || (index > 2 && random(index, 2) < 0.20)) return null;
+  if (index < 0 || index * spacing > -BASE_Z - 150 || (index > 2 && random(index, 2) < 0.20)) return null;
   const style = styles[index < 3 ? index : Math.floor(random(index, 3) * styles.length)];
   const side = index === 0 || random(index, 4) > 0.5 ? 1 : -1;
   return {

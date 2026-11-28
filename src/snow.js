@@ -1,24 +1,28 @@
 import * as THREE from 'three';
 
-const clamp01 = value => Math.max(0, Math.min(1, value));
-function smooth(a, b, x) {
-  const t = clamp01((x - a) / (b - a));
-  return t * t * (3 - 2 * t);
-}
+import { BASE_Z, SIDE_LIMIT, PISTE_WIDTH, POWDER_EDGE, pisteCenter, pisteCenterGLSL, blackRunGLSL, blackCenter, BLACK_START, BLACK_END, powderAt, smooth } from './resort.js';
 
-export function pisteCenter(z) {
-  return 4.6 * Math.sin(z * 0.012) + 2.2 * Math.sin(z * 0.028);
-}
+export { pisteCenter };
 
 export function ground(x, z) {
   const lateral = x - pisteCenter(z);
-  const bank = smooth(12.8, 26, Math.abs(lateral));
-  const roller = 0.71 * Math.sin(z * 0.047) + 1.04 * Math.sin(z * 0.020)
-    + 0.23 * Math.sin(z * 0.086 + x * 0.062);
-  const pillow = Math.sin(x * 0.51 + z * 0.16) * 0.11
-    + Math.sin(x * 0.17 - z * 0.26) * 0.18 + Math.sin(x * 0.101 + z * 0.077) * 0.30;
-  return 0.21 * z + roller + 0.16 * Math.sin(x * 0.15 + z * 0.024)
-    + bank * (1.07 + pillow + 0.020 * Math.min(36, Math.abs(lateral) - 13));
+  const bowl = powderAt(x, z);
+  const depth = -z;
+  const plateau = 1 - smooth(830, 925, depth);
+  const apron = Math.max(0, depth - 845);
+  const descent = 0.215 * Math.max(BASE_Z - 38, z) + 0.0009 * Math.min(apron, 113) ** 2;
+  const pitchChanges = smooth(30, 120, depth) * (3.45 * Math.sin(z * 0.019) + 2.55 * Math.sin(z * 0.0086));
+  const roll = (pitchChanges + 0.82 * Math.sin(z * 0.070) + 0.81 * Math.sin(z * 0.036)
+    + 0.19 * Math.sin(z * 0.084 + x * 0.062)) * plateau;
+  const chute = depth > BLACK_START && depth < BLACK_END
+    ? -13.4 * smooth(BLACK_START, 229, depth) * (1 - smooth(250, BLACK_END, depth))
+      * (1 - smooth(5.5, 20, Math.abs(x - blackCenter(z))))
+    : 0;
+  const drifts = 1.28 + 0.49 * Math.sin(x * 0.31 + z * 0.123)
+    + 0.36 * Math.sin(x * 0.57 - z * 0.18) + 1.66 * smooth(20, 54, Math.abs(lateral))
+    * (0.55 + 0.45 * Math.sin(x * 0.071 - z * 0.043));
+  const ridge = 12 * smooth(SIDE_LIMIT - 20, SIDE_LIMIT + 33, Math.abs(x));
+  return descent + roll + chute + ridge + drifts * bowl;
 }
 
 // The RGBA grain tile packs cloud-like snow variation, two intermediate
@@ -79,7 +83,7 @@ function makeTrack() {
   }
 
   function stamp(x, z, heading, edge, powder) {
-    const w = (powder ? 0.21 : 0.145) + 0.09 * (1 - Math.abs(edge));
+    const w = (powder ? 0.30 : 0.145) + 0.09 * (1 - Math.abs(edge));
     const tx = Math.cos(heading), tz = Math.sin(heading);
     const depth = (powder ? 0.98 : 0.56) * (0.72 + 0.28 * Math.abs(edge));
     const lipSide = edge < 0 ? 1 : -1;
@@ -169,7 +173,8 @@ function makeSnowMaterial(grain, track, riderPos) {
         #include <common>
         ${trackMeta}
         uniform sampler2D snowGrain;
-        float centerLine(float z) { return 4.6*sin(.012*z)+2.2*sin(.028*z); }
+        ${pisteCenterGLSL}
+        ${blackRunGLSL}
         float lampPool(vec2 p) {
           float n = floor((p.y-8.)/52.+0.5);
           float z = 8.+52.*n;
@@ -185,7 +190,8 @@ function makeSnowMaterial(grain, track, riderPos) {
         vec4 broad = texture2D(snowGrain,p*.047);
         vec4 grain = texture2D(snowGrain,p*vec2(.33,.26));
         float lateral = p.x-centerLine(p.y);
-        float soft = smoothstep(13.0,16.0,abs(lateral)+(broad.r-.5)*3.5);
+        float soft = smoothstep(${PISTE_WIDTH},${POWDER_EDGE},abs(lateral)+(broad.r-.5)*2.4);
+        soft *= (1. - blackRun(p)) * (1. - smoothstep(820.,905.,-p.y) * (1. - smoothstep(40.,70.,abs(p.x))));
         float depth = traceWindow(p);
         vec2 tc = p/traceSize;
         vec2 cut = texture2D(snowTrace,tc).rg * depth;
@@ -212,10 +218,9 @@ function makeSnowMaterial(grain, track, riderPos) {
         vec3 albedo = mix(vec3(.75,.822,.945),vec3(.808,.874,.971),soft);
         albedo *= 1.+(broad.r-.5)*.17+(grain.b-.5)*.047+soft*wind*.145
                     +lane*.074*(1.-soft)+ripple*.056*ribs-seam*.072;
-        albedo *= 1.-.21*cut.r + .084*cut.g;
-        // The forest canopy cuts off some of the diffuse sky near the banks.
-        float canopy = smoothstep(15.,29.,abs(lateral)+(broad.g-.5)*5.);
-        albedo *= mix(vec3(1.),vec3(.78,.84,.92),canopy);
+        albedo *= 1.-mix(.21,.33,soft)*cut.r + .10*cut.g;
+        // Cool wind-packed drifts define the untracked bowls outside the groomer.
+        albedo *= mix(vec3(1.),vec3(.87,.93,1.),soft * (.32 + .18 * broad.g));
         diffuseColor.rgb *= albedo;
       `)
       .replace('#include <normal_fragment_maps>', `
@@ -238,9 +243,10 @@ function makeSnowMaterial(grain, track, riderPos) {
 
 const CHUNK = 48;
 const Z_STEPS = 48;
-const LATERAL = [-264,-178,-122,-88,-66,-53,-44,-38,-33,-29,-26];
+const LATERAL = [-264,-195,-160,-136,-114];
+for (let i = -100; i < -24; i += 2) LATERAL.push(i);
 for (let i = -24; i <= 24; i += 0.75) LATERAL.push(i);
-LATERAL.push(26,29,33,38,44,53,66,88,122,178,264);
+LATERAL.push(...LATERAL.filter(i => i < -24).reverse().map(i => -i));
 function makeChunk(material) {
   const count = LATERAL.length * (Z_STEPS + 1);
   const g = new THREE.BufferGeometry();
@@ -326,7 +332,7 @@ function makeSpray(scene) {
     const force = Math.max(Math.abs(s.edge), 0.9 * (s.brake || 0));
     const scale = Math.min(1.6,s.speed/14);
     if (s.riding && !s.airborne && !s.onFeature) {
-      credit += dt * scale * (force ** 1.26 * 610 + (s.powder ? 85 : 6) + (s.landing || 0) * 980);
+      credit += dt * scale * (force ** 1.26 * 610 + (s.powder ? 220 : 6) + (s.landing || 0) * 980);
     }
     const h = s.heading, sx = Math.sin(h), cz = Math.cos(h);
     const sign = s.edge<0?1:-1;
@@ -340,7 +346,7 @@ function makeSpray(scene) {
       xyz[p+1]=ground(xyz[p],xyz[p+2])+.05;
       velocity[p]=cz*sign*outward + sx*(s.speed*.13-b);
       velocity[p+2]=sx*sign*outward - cz*(s.speed*.13-b);
-      velocity[p+1]=.5+c*(1.5+force*3.9);
+      velocity[p+1]=.5+c*(1.5+force*3.9+(s.powder?1.1:0));
       age[i]=0; life[i]=.22+c*.54; size[i]=(.045+c*c*.34)*(s.powder?1.45:1);
     }
     let live=false;
@@ -365,21 +371,20 @@ function makeSpray(scene) {
 export function createSnow(scene) {
   const track=makeTrack(), riderPos=new THREE.Vector2();
   const material=makeSnowMaterial(makeGrain(), track.tex, riderPos);
-  const chunks=new Map(), spray=makeSpray(scene);
+  const chunks=new Map(), free=[], spray=makeSpray(scene);
   let last=null;
   function stream(z) {
     const index = Math.floor(z/CHUNK);
     if (index===last) return;
     last=index;
-    const near=index-13, far=index+3;
-    const free=[];
+    const near=Math.max(Math.floor((BASE_Z-90)/CHUNK),index-11), far=Math.min(2,index+3);
     for (const [id,c] of chunks) {
-      if (id<near || id>far) { chunks.delete(id); free.push(c); }
+      if (id<near || id>far) { chunks.delete(id); c.mesh.visible=false; free.push(c); }
     }
     for (let id=near;id<=far;id++) {
       if (chunks.has(id)) continue;
       const c=free.pop() || makeChunk(material);
-      c.move(id); if(!c.mesh.parent) scene.add(c.mesh);
+      c.move(id); c.mesh.visible=true; if(!c.mesh.parent) scene.add(c.mesh);
       chunks.set(id,c);
     }
   }

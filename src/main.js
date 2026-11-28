@@ -1,6 +1,7 @@
 import './style.css';
 import { icon } from './icons.js';
 import { createAudio } from './audio.js';
+import { BASE_Z } from './resort.js';
 
 const $ = selector => document.querySelector(selector);
 const body = document.body;
@@ -17,7 +18,7 @@ let noticeTimer, drag = null;
 let quality = readSetting('quality') === 'ultra' ? 'ultra' : 'high';
 let muted = readSetting('muted') === 'true';
 let hadLock = false;
-const speedText = $('#speed'), distanceText = $('#distance'), unitText = $('#distance-unit');
+const speedText = $('#speed'), remainingText = $('#distance'), surfaceText = $('#surface-status');
 for (const item of document.querySelectorAll('i[data-icon]')) item.innerHTML = icon(item.dataset.icon);
 
 function readSetting(key) { try { return localStorage.getItem('ridgeline.'+key); } catch { return null; } }
@@ -54,12 +55,14 @@ function closePanel() { if(modal.open) modal.close(); panel=''; }
 function showPanel(name) {
   panel=name;
   if (name==='controls') {
-    content.innerHTML='<h2>Controls</h2><dl class="key-list"><div><dt>Carve left / right</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Brake</dt><dd><kbd>↓</kbd></dd></div><div><dt>Look around</dt><dd><kbd>Mouse</kbd></dd></div><div><dt>Switch camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Reset to the top</dt><dd><kbd>R</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl><p class="dialog-note">Hold an edge for a deeper carve. Release it to point downhill and build speed.'+(supportsTouch?' Use the on-screen arrows to carve and drag the slope to look around.':'')+'</p>';
+    content.innerHTML='<h2>Controls</h2><dl class="key-list"><div><dt>Carve left / right</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Brake</dt><dd><kbd>↓</kbd></dd></div><div><dt>Look around</dt><dd><kbd>Mouse</kbd></dd></div><div><dt>Reset to the top</dt><dd><kbd>R</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl><p class="dialog-note">Follow the blue markers to stay on the groomer. Carve past them to drop into the powder bowls.'+(supportsTouch?' Use the on-screen arrows to carve and drag the slope to look around.':'')+'</p>';
   } else if (name==='settings') {
     content.innerHTML='<h2>Settings</h2><div class="setting-line"><span>Graphics quality</span><div class="segmented" aria-label="Graphics quality"><button data-quality="high">High</button><button data-quality="ultra">Ultra</button></div></div><div class="setting-line"><span>Mountain audio</span><div class="segmented" aria-label="Mountain audio"><button data-sound="on">On</button><button data-sound="off">Off</button></div></div>';
     syncSettings();
   } else if (name==='paused') {
     content.innerHTML='<h2>Run paused.</h2><div class="pause-actions"><button class="primary" data-action="resume">Resume run <i data-icon>'+icon('arrow')+'</i></button><button class="secondary" data-action="restart">Restart at the top</button><button class="secondary" data-action="settings">Settings</button><button class="secondary" data-action="leave">Back to title</button></div>';
+  } else if (name==='finished') {
+    content.innerHTML='<h2>Afterlight Base</h2><p class="dialog-note">Run complete.</p><div class="pause-actions finish-actions"><button class="primary" data-action="restart">Back to summit <kbd>R</kbd></button><button class="secondary" data-action="leave">Back to title</button></div>';
   } else if (name==='error') {
     content.innerHTML='<h2>Slope unavailable</h2><p class="dialog-note">The 3D scene could not start. Enable hardware acceleration in your browser and try again.</p>';
   }
@@ -72,6 +75,7 @@ function syncSettings() {
 function back() {
   if(mode==='paused' && panel!=='paused') showPanel('paused');
   else if(mode==='paused') resume();
+  else if(mode==='finished') leave();
   else closePanel();
 }
 function pause() {
@@ -89,10 +93,10 @@ function leave() {
   setMode('title'); closePanel(); releaseMouse(); audio.pause(); clearInput(); world.reset(); startButton.focus();
 }
 function updateHUD() {
-  const {speed,distance} = world.state;
+  const {speed,z,powder,finished,blackRun} = world.state;
   speedText.textContent=String(Math.round(speed*3.6));
-  distanceText.textContent=distance<1000?String(Math.floor(distance)):(distance/1000).toFixed(2);
-  unitText.textContent=distance<1000?'m':'km';
+  remainingText.textContent=String(Math.max(0,Math.ceil(z-BASE_Z)));
+  surfaceText.textContent=finished ? 'Base area' : blackRun ? '◆ Raven Chute' : powder ? 'Deep powder' : 'Groomed piste';
 }
 async function start() {
   if(pendingStart||mode!=='title') return;
@@ -102,7 +106,7 @@ async function start() {
     await loadWorld();
     closePanel(); clearInput(); world.reset(); setMode('playing'); lastFrame=performance.now(); updateHUD();
     world.render(0,'playing');
-    if(!supportsTouch) notify('← → Carve    ·    ↓ Brake    ·    C Camera',3800);
+    if(!supportsTouch) notify('Follow the blue markers or cut through the powder',3200);
   } catch { setMode('title'); releaseMouse(); audio.pause(); showPanel('error'); }
   finally { pendingStart=false; startButton.disabled=false; startButton.querySelector('span').textContent='Start run'; }
 }
@@ -110,13 +114,6 @@ startButton.onclick=start;
 $('#help').onclick=()=>showPanel('controls');
 $('#options').onclick=()=>{ if(mode==='playing') pause(); showPanel('settings'); };
 $('#sound-toggle').onclick=()=>{ muted=!muted; writeSetting('muted',muted); soundUI(); };
-function switchCamera() {
-  if (mode !== 'playing') return;
-  const riderView = world.toggleCamera();
-  $('#camera').setAttribute('aria-pressed', String(riderView));
-  if (riderView) $('#notice').classList.remove('visible');
-}
-$('#camera').onclick=switchCamera;
 $('#pause').onclick=pause;
 $('#close-modal').onclick=back;
 modal.addEventListener('cancel',e=>{e.preventDefault();back();});
@@ -131,12 +128,14 @@ modal.addEventListener('click',e=>{
   if(b.dataset.action==='leave')leave();
 });
 window.addEventListener('keydown',e=>{
+  if (mode==='finished' && e.code==='KeyR' && !e.repeat) {
+    e.preventDefault(); resetRun(); resume(); return;
+  }
   if(mode!=='playing') return;
-  if(['ArrowLeft','ArrowRight','ArrowDown','KeyA','KeyD','KeyS','KeyR','KeyC','Escape','KeyP'].includes(e.code)) {
+  if(['ArrowLeft','ArrowRight','ArrowDown','KeyA','KeyD','KeyS','KeyR','Escape','KeyP'].includes(e.code)) {
     e.preventDefault(); keys.add(e.code);
     if(e.repeat)return;
     if(e.code==='KeyR')resetRun();
-    if(e.code==='KeyC')switchCamera();
     if(e.code==='Escape'||e.code==='KeyP')pause();
   }
 });
@@ -169,8 +168,13 @@ function tick(now) {
   if(priorCrash&&!world.state.crash)audio.land();
   else if(!wasLanding&&world.state.landing)audio.land();
   world.render(dt,'playing');audio.update(world.state,dt);updateHUD();
+  if (world.state.finished) {
+    clearInput(); setMode('finished'); releaseMouse(); audio.pause();
+    clearTimeout(noticeTimer); $('#notice').classList.remove('visible');
+    showPanel('finished');
+  }
 }
-window.addEventListener('resize',()=>{world?.resize();if(mode==='paused')world?.render(0,'paused');});
+window.addEventListener('resize',()=>{world?.resize();if(mode==='paused'||mode==='finished')world?.render(0,'paused');});
 requestAnimationFrame(tick);
 // Prepare the first frame while the rider reads the title, after the poster can paint.
 window.addEventListener('load',()=>setTimeout(()=>{if(!worldPromise)loadWorld().catch(()=>{});},350));

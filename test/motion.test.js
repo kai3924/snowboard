@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Euler, PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { createMotion } from '../src/motion.js';
 import { parkFeature, parkRise } from '../src/park.js';
 import { ground, pisteCenter } from '../src/snow.js';
+import { BASE_Z, SIDE_LIMIT, blackAt, blackCenter, powderAt } from '../src/resort.js';
 
 function run(motion, seconds, input = {}, hz = 60) {
   for (let i = 0; i < Math.round(seconds * hz); i++) {
@@ -90,42 +91,51 @@ test('title framing, mouse orbit, idle recenter and pause preserve the intended 
   assert.ok(camera.position.equals(frozen));
 });
 
-test('rider view shows the front boot at speed and both boots when looking down', () => {
-  const { motion, camera } = createRun();
-  motion.reset(8);
-  motion.updateCamera(1 / 30);
-  assert.ok(camera.position.distanceTo(new Vector3(motion.state.x, motion.state.y, motion.state.z)) > 3);
-  assert.equal(motion.toggleCamera(), true);
-  for (let i = 0; i < 270; i++) {
-    motion.update(1 / 30);
-    motion.updateCamera(1 / 30);
-  }
-  const { x, y, z, pitch, heading, roll, speed } = motion.state;
-  assert.ok(speed * 3.6 > 90);
-  assert.ok(camera.position.y - y > 1.3 && camera.position.y - y < 1.5);
-  assert.ok(Math.hypot(camera.position.x - x, camera.position.z - z) < 0.4);
-  const boardPose = new Euler(-pitch, -heading, roll, 'YXZ');
-  const origin = new Vector3(x, y, z);
-  const leadingBoot = new Vector3(0, 0.15, -0.30).applyEuler(boardPose).add(origin);
-  const trailingBoot = new Vector3(0, 0.15, 0.30).applyEuler(boardPose).add(origin);
-  const inView = point => {
-    camera.updateMatrixWorld();
-    const projected = point.clone().project(camera);
-    return Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1 && Math.abs(projected.z) < 1;
+test('the resort has a winding groomer and an open powder shortcut on the fall line', () => {
+  assert.ok(pisteCenter(-180) > 30);
+  assert.ok(pisteCenter(-385) < -20);
+  assert.equal(powderAt(pisteCenter(-180), -180), 0);
+  assert.equal(powderAt(0, -180), 1);
+  assert.equal(powderAt(0, BASE_Z), 0);
+  const run = createRun().motion;
+  run.reset(12);
+  for (let i = 0; i < 600 && !run.state.powder; i++) run.update(1 / 60);
+  assert.ok(run.state.powder && run.state.z < -60);
+});
+
+test('the black chute is steeper and rides faster than the groomer', () => {
+  const start = -176;
+  assert.equal(blackAt(blackCenter(start), start), 1);
+  assert.equal(powderAt(blackCenter(start), start), 0);
+  const gain = route => {
+    const motion = createRun().motion;
+    motion.reset(16);
+    Object.assign(motion.state, { x: route(start), z: start, y: ground(route(start), start) });
+    let peak = 0;
+    for (let i = 0; i < 300 && motion.state.z > -250; i++) {
+      const { x, z, travelHeading } = motion.state;
+      const heading = Math.atan2(route(z - 12) - x, 12);
+      motion.update(1 / 60, { turn: (heading - travelHeading) * 2.8 });
+      peak = Math.max(peak, motion.state.speed);
+    }
+    return peak;
   };
-  assert.ok(inView(leadingBoot));
-  assert.ok(leadingBoot.clone().project(camera).y < -0.55);
-  assert.ok(!inView(trailingBoot));
-  motion.look(0, 360);
-  motion.updateCamera(1 / 30);
-  assert.ok(inView(leadingBoot) && inView(trailingBoot));
-  const aimedDown = camera.getWorldDirection(new Vector3()).y;
-  motion.look(0, -360);
-  motion.updateCamera(1 / 30);
-  assert.ok(camera.getWorldDirection(new Vector3()).y > aimedDown + 0.15);
-  assert.equal(motion.toggleCamera(), false);
-  motion.updateCamera(1 / 30);
-  assert.ok(camera.position.z > motion.state.z + 3);
+  assert.ok(gain(blackCenter) > gain(pisteCenter) + 1);
+});
+
+test('riders reach the finite base and can start again at the summit', () => {
+  const motion = createRun().motion;
+  motion.reset(8);
+  run(motion, 95);
+  assert.ok(motion.state.finished);
+  assert.equal(motion.state.z, BASE_Z);
+  assert.equal(motion.state.speed, 0);
+  assert.ok(Math.abs(motion.state.x) <= SIDE_LIMIT);
+  assert.equal(motion.state.riding, false);
+  motion.reset(8);
+  assert.equal(motion.state.z, 0);
+  assert.equal(motion.state.distance, 0);
+  assert.ok(motion.state.riding && !motion.state.finished);
 });
 
 test('first kicker has a clear bypass and supports launch and landing', () => {
@@ -137,7 +147,7 @@ test('first kicker has a clear bypass and supports launch and landing', () => {
     assert.ok(!bypass.state.airborne && !bypass.state.onFeature);
   }
   assert.ok(bypass.state.z < feature.startZ - feature.approach);
-  assert.ok(bypass.state.speed * 3.6 > 80);
+  assert.ok(bypass.state.speed * 3.6 > 60);
 
   const jump = createRun().motion;
   jump.reset(20);
@@ -155,8 +165,8 @@ test('first kicker has a clear bypass and supports launch and landing', () => {
   assert.ok(landed && !jump.state.airborne);
 });
 
-test('park generation includes rideable rails and preserves the through lane far downhill', () => {
-  const features = Array.from({ length: 120 }, (_, i) => parkFeature(i + 100)).filter(Boolean);
+test('the park includes rideable rails and preserves the through lane', () => {
+  const features = Array.from({ length: 10 }, (_, i) => parkFeature(i)).filter(Boolean);
   assert.deepEqual(new Set(features.map(feature => feature.kind)), new Set(['kicker', 'tabletop', 'rail']));
   for (const feature of features) {
     const z = feature.startZ - feature.approach * 0.8;
@@ -164,6 +174,7 @@ test('park generation includes rideable rails and preserves the through lane far
     assert.equal(parkRise(center, z), 0);
     assert.ok(parkRise(center + feature.offset, z) > 0.3);
   }
+  assert.equal(parkFeature(12), null);
   const rail = parkFeature(2);
   const z = rail.startZ - rail.approach - rail.deck / 2;
   const x = pisteCenter(z) + rail.offset;

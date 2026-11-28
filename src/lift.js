@@ -1,11 +1,12 @@
 // A detachable quad beside the piste. The cable, sheave wheels and moving
 // grips share a support height; the open chairs remain vertical on the slope.
 import * as THREE from 'three';
+import { BASE_Z, LIFT_X } from './resort.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const SPAN = 84;
-const SPAN_COUNT = 8;
-const TOWER_OFFSET = -32;
+const SPAN_COUNT = 11;
+const TOWER_OFFSET = BASE_Z - 12;
 const CABLE_HEIGHT = 10.65;
 const LANE = 2.35;
 const SAG = 1.55;
@@ -119,7 +120,7 @@ function chairGeometry() {
   return c.finish();
 }
 
-export function createLift(scene, ground, pisteCenter) {
+export function createLift(scene, ground) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.24, roughness: 0.64 });
   function instances(geometry, surface, count, name) {
     const mesh = new THREE.InstancedMesh(geometry, surface, count);
@@ -142,7 +143,6 @@ export function createLift(scene, ground, pisteCenter) {
   const direction = new THREE.Vector3();
   const axisY = new THREE.Vector3(0, 1, 0);
   const towerLocations = Array.from({ length: SPAN_COUNT + 1 }, () => new THREE.Vector3());
-  let firstSpan = Infinity;
   let travel = 0;
 
   function cablePoint(index, t, lane, out) {
@@ -155,8 +155,8 @@ export function createLift(scene, ground, pisteCenter) {
     rotation.identity();
     scale.set(1,1,1);
     for (let i = 0; i <= SPAN_COUNT; i++) {
-      const z = (firstSpan + i) * SPAN + TOWER_OFFSET;
-      const x = pisteCenter(z) + 25;
+      const z = i * SPAN + TOWER_OFFSET;
+      const x = LIFT_X;
       const p = towerLocations[i].set(x, ground(x,z), z);
       towers.setMatrixAt(i, matrix.compose(p, rotation, scale));
     }
@@ -176,11 +176,6 @@ export function createLift(scene, ground, pisteCenter) {
     towers.instanceMatrix.needsUpdate = cables.instanceMatrix.needsUpdate = true;
   }
   function update(x, z, dt = 0) {
-    const next = Math.floor((z - TOWER_OFFSET)/SPAN) - 6;
-    if (firstSpan !== next) {
-      firstSpan = next;
-      rebuild();
-    }
     travel = (travel + Math.min(Math.max(dt, 0), 0.25) * 2.8) % CHAIR_GAP;
     let slot = 0;
     scale.set(1,1,1);
@@ -199,6 +194,7 @@ export function createLift(scene, ground, pisteCenter) {
     }
     carriers.instanceMatrix.needsUpdate = true;
   }
+  rebuild();
   update(0,0);
   return {
     update,

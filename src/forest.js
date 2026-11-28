@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { BASE_Z, BLACK_START, BLACK_END, blackCenter } from './resort.js'
 import spruceAtlas from './assets/frost-spruce.webp'
 
 // Each cell in this original, generated atlas contains a full-sized snow-covered
@@ -272,14 +273,18 @@ export function createForest(scene,ground,pisteCenter) {
         const distance=Math.abs(row-band)
         for(const side of [-1,1]) {
           const seedOffset=side===1?40:340
-          const total=distance<15 ? (ultra?15:12) : (ultra?11:8)
+          const total=distance<15 ? (ultra?6:5) : (ultra?4:3)
           for(let slot=0;slot<total;slot++) {
             const seed=seedOffset+slot*19
             const rz=(row+random(row,seed+1))*bandLength
+            if (rz < BASE_Z + 48 || rz > 35) continue
             const gap=random(row,seed+2)
-            const front=slot<3
-            const extent=front ? 18+gap*10 : 29+Math.pow(gap,1.25)*110
+            const front=slot===0 && gap>.67 && rz < -110
+            const extent=front ? 28+gap*14 : 57+Math.pow(gap,1.22)*97
             const rx=pisteCenter(rz)+extent*side
+            // Leave the open fall line clear as the piste bends away.
+            if (Math.abs(rx)<(front?38:51)) continue
+            if (-rz > BLACK_START - 18 && -rz < BLACK_END + 12 && Math.abs(rx-blackCenter(rz)) < 20) continue
             const n=Math.round((rz-8)/52)
             const lz=8+n*52
             const lampSide=n%2===0?-1:1
@@ -313,7 +318,8 @@ export function createForest(scene,ground,pisteCenter) {
       trees.locations.needsUpdate=trees.species.needsUpdate=true
       shadows.geometry.instanceCount=shadeCount
       shadows.roots.needsUpdate=shadows.gradients.needsUpdate=true
-      lamps.rebuild(Math.ceil(((band-ahead)*bandLength-8)/52),Math.floor(((band+behind+1)*bandLength-8)/52),ground,pisteCenter)
+      lamps.rebuild(Math.max(Math.ceil((BASE_Z+40-8)/52),Math.ceil(((band-ahead)*bandLength-8)/52)),
+        Math.min(0,Math.floor(((band+behind+1)*bandLength-8)/52)),ground,pisteCenter)
     }
     lamps.follow(x,z)
   }

@@ -8,7 +8,6 @@ const drawings = {
   weather: '<path d="M10 5a2.4 2.4 0 0 1 4.8 0v8.1a4.7 4.7 0 1 1-4.8 0zM12.4 8v8m4.8-10h2m-2 3h1.5"/><circle cx="12.4" cy="17.4" r="1.1"/>',
   surface: '<path d="m2 11 6-7 5 5 3-3 6 7M3 15c4 1.5 6-1.5 10 0s6-1.5 9 0M3 19c4 1.5 6-1.5 10 0s6-1.5 9 0"/>',
   sunset: '<path d="M2 15h20M4 19h16M7 14a5 5 0 0 1 10 0M12 3v3M3.5 7l2.2 2M20.5 7l-2.2 2"/>',
-  camera: '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.2"/>',
   pause: '<path stroke-width="3" d="M8 5v14M16 5v14"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>'
 };

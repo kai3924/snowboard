@@ -134,7 +134,7 @@ function makeMaterials() {
   }
 }
 
-function makeJacket(body, m, waist) {
+function makeJacket(body, m) {
   const rows = [
     [-0.093, 0.172, 0.137, 0.014], [-0.087, 0.198, 0.155, 0.016],
     [-0.073, 0.202, 0.156, 0.016], [-0.057, 0.198, 0.155, 0.014],
@@ -155,9 +155,6 @@ function makeJacket(body, m, waist) {
     p[2] *= drape
   }
   shell(body, m.jacket, rows, drapeShell)
-  // Rider view keeps the jacket hem over the connected hips.
-  const hem = shell(waist, m.jacket, rows.slice(0, 8), (p,a,j) => drapeShell(p,a,j,rows.length))
-  hem.visible = false
   // Yoke stitched through the back and around both shoulder blades.
   cord(body, m.panel, [[-.206,.38,.083],[-.162,.366,.133],[-.06,.352,.159],[.06,.352,.159],[.164,.37,.134],[.206,.386,.08]], .003)
   cord(body, m.panel, [[-.17,-.061,.104],[-.10,-.09,.152],[0,-.094,.172],[.10,-.085,.151],[.175,-.063,.102]], .003)
@@ -185,7 +182,6 @@ function makeJacket(body, m, waist) {
   const tab = part(body, new THREE.BoxGeometry(.017,.027,.004), m.panel)
   tab.position.set(.16,-.05,.124)
   tab.rotation.y = .68
-  return hem
 }
 
 function makeHead(body, m) {
@@ -435,9 +431,8 @@ export function createRider(scene) {
   const rig=group(root), body=group(rig)
   const board=makeBoard(rig,m)
   board.name='Board, boots and bindings'
-  const waist=group(body)
-  const hem=makeJacket(body,m,waist)
-  const hips=ellipsoid(waist,m.pant,[0,-.032,.024],[.185,.14,.134])
+  makeJacket(body,m)
+  const hips=ellipsoid(body,m.pant,[0,-.032,.024],[.185,.14,.134])
   hips.rotation.x=.03
   const head=makeHead(body,m)
   batch(head)
@@ -453,7 +448,6 @@ export function createRider(scene) {
     hip:v(),knee:v(),axis:v(),flex:v(),
     fit:makeSleeve(rig,legMat,'leg',side)
   }))
-  const upperBody=body.children.filter(child=>child!==waist)
   let filteredEdge=0, filteredCrouch=0, elapsed=0, lastZ=null
   function update(state,dt=1/60){
     dt=Number.isFinite(dt)?THREE.MathUtils.clamp(dt,0,.1):1/60
@@ -516,11 +510,5 @@ export function createRider(scene) {
     }
   }
   update({x:0,y:0,z:0,pitch:.21},0)
-  return {
-    update,
-    setRiderView(enabled) {
-      for (const part of upperBody) part.visible = !enabled
-      hem.visible = enabled
-    }
-  }
+  return {update}
 }

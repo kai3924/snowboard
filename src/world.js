@@ -6,6 +6,7 @@ import { createSky } from './sky.js';
 import { createLift } from './lift.js';
 import { createMotion } from './motion.js';
 import { createPark } from './park.js';
+import { createResortScene } from './resort-scene.js';
 
 export function createWorld(container, initialQuality) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: false });
@@ -32,7 +33,8 @@ export function createWorld(container, initialQuality) {
   const sky = createSky(scene);
   const snow = createSnow(scene);
   const trees = createForest(scene, ground, pisteCenter);
-  const lift = createLift(scene, ground, pisteCenter);
+  const lift = createLift(scene, ground);
+  const resort = createResortScene(scene);
   const rider = createRider(scene);
   const park = createPark(scene);
   let quality = initialQuality;
@@ -55,8 +57,9 @@ export function createWorld(container, initialQuality) {
     }
     resize();
   }
+  function collides(x, z) { return trees.collides(x, z) || resort.collides(x, z); }
   function update(dt, input) {
-    motion.update(dt, input, trees.collides);
+    motion.update(dt, input, collides);
   }
   function render(dt, mode) {
     motion.updateCamera(dt,mode);
@@ -65,7 +68,6 @@ export function createWorld(container, initialQuality) {
     park.update(state.z);
     lift.update(state.x,state.z,dt);
     snow.update(state,dt);
-    rider.setRiderView(motion.firstPerson && mode !== 'title');
     rider.update(state,dt);
     key.target.position.set(state.x,state.y,state.z-4);
     key.position.copy(key.target.position).addScaledVector(lightOffset,1);
@@ -74,7 +76,7 @@ export function createWorld(container, initialQuality) {
   const lightOffset = new THREE.Vector3(-20,38,-15);
   setQuality(initialQuality);
   return {
-    state, update, render, resize, setQuality, look:motion.look, toggleCamera:motion.toggleCamera,
+    state, update, render, resize, setQuality, look:motion.look,
     reset() { motion.reset(8); snow.reset(); }
   };
 }

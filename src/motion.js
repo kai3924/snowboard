@@ -1,6 +1,7 @@
 import { Vector3, MathUtils } from 'three';
 import { ground, pisteCenter } from './snow.js';
 import { parkRise } from './park.js';
+import { BASE_Z, SIDE_LIMIT, blackAt, powderAt, smooth } from './resort.js';
 
 const { clamp, lerp, degToRad } = MathUtils;
 const response = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -21,7 +22,6 @@ export function createMotion(camera) {
   const target = new Vector3();
   const focus = new Vector3();
   let trackHeading, powderWeight, brakeAmount, fallTime, brakeSide, verticalSpeed, surfaceSpeed;
-  let firstPerson = false;
   let orbitYaw, orbitPitch, lookIdle, cameraYaw, lastMode, cameraTime;
 
   function placeOnPiste(z, speed) {
@@ -33,7 +33,7 @@ export function createMotion(camera) {
       x, z, y: ground(x, z), speed, heading: trackHeading, travelHeading: trackHeading,
       pitch: slopeAt(x, z, trackHeading), roll: -slopeAt(x, z, trackHeading + Math.PI / 2),
       edge: 0, turnLean: 0, slip: 0, brake: 0, bump: 0,
-      crash: 0, powder: false, riding: true, airborne: false, onFeature: false, landing: 0,
+      crash: 0, powder: false, finished: false, blackRun: false, riding: true, airborne: false, onFeature: false, landing: 0,
     });
   }
 
@@ -64,11 +64,10 @@ export function createMotion(camera) {
     }
     if (!state.riding) return;
 
-    const lateral = Math.abs(state.x - pisteCenter(state.z));
-    // Soft transition at the shoulder keeps a short excursion into fresh snow rideable.
-    const margin = clamp((lateral - 14) / 2.8, 0, 1);
-    powderWeight = margin * margin * (3 - 2 * margin);
+    const blackRun = blackAt(state.x, state.z);
+    powderWeight = powderAt(state.x, state.z);
     state.powder = powderWeight > 0.45;
+    state.blackRun = blackRun > 0.55;
 
     brakeAmount = lerp(brakeAmount, brake ? 1 : 0, response(brake ? 5.8 : 3.7, dt));
     state.brake = brakeAmount;
@@ -81,14 +80,18 @@ export function createMotion(camera) {
     // yaws farther than its actual trajectory and sheds speed across the fall line.
     const radius = 10.5 + 0.34 * speed;
     const requestedG = (speed * speed / radius) * Math.pow(edge, 1.22);
-    const grip = 14.5 - 3.5 * powderWeight;
+    const grip = 14.5 - 4.5 * powderWeight;
     const skid = clamp((requestedG - grip) / 16, 0, 1);
     const lateralAccel = Math.min(requestedG, grip) * Math.sign(state.edge);
     const yawRate = lateralAccel / Math.max(2.5, speed) * (1 - 0.48 * brakeAmount);
     const rightSlope = slopeAt(state.x, state.z, trackHeading + Math.PI / 2);
     const fallLine = gravity * Math.sin(rightSlope) / Math.max(speed, 4)
       - 0.28 * Math.sin(trackHeading) * (1 - edge);
-    if (!state.airborne) trackHeading = clamp(trackHeading + (yawRate + fallLine) * dt, -1.32, 1.32);
+    const sideBank = smooth(SIDE_LIMIT - 12, SIDE_LIMIT, Math.abs(state.x));
+    if (!state.airborne) {
+      trackHeading = clamp(trackHeading + (yawRate + fallLine - 1.5 * sideBank * Math.sign(state.x)) * dt,
+        -1.32, 1.32);
+    }
     state.travelHeading = trackHeading;
     state.slip = lerp(state.slip, skid * state.edge + brakeSide * brakeAmount * 0.92,
       response(5.2, dt));
@@ -97,18 +100,20 @@ export function createMotion(camera) {
     state.heading = trackHeading + state.slip * 0.72 * clamp(speed / 3, 0, 1);
 
     const pitch = slopeAt(state.x, state.z, trackHeading);
-    const drag = (0.0022 + 0.006 * powderWeight) * speed * speed;
-    const baseFriction = 0.10 + 0.60 * powderWeight;
+    const drag = (0.0032 - 0.00165 * blackRun + 0.0069 * powderWeight) * speed * speed;
+    const baseFriction = 0.10 + 0.49 * powderWeight;
     const carveFriction = edge * edge * speed * 0.055 + skid * speed * 0.074;
     const skidBrake = brakeAmount * (7.3 + speed * 0.14);
     const acceleration = state.airborne ? -0.002 * speed * speed
-      : 1.62 * gravity * Math.sin(pitch) - drag - baseFriction - carveFriction - skidBrake;
-    state.speed = clamp(speed + acceleration * dt, 0, 38);
+      : (1.38 + 0.19 * blackRun) * gravity * Math.sin(pitch) - drag - baseFriction - carveFriction - skidBrake;
+    const remaining = state.z - BASE_Z;
+    const baseSpeed = Math.sqrt(Math.max(16, 8.4 * remaining));
+    state.speed = clamp(speed + acceleration * dt, 0, Math.min(31.5 + 6.5 * blackRun, baseSpeed));
 
     const path = (state.speed + speed) * 0.5 * dt;
     const planar = state.airborne ? path : path * Math.cos(pitch);
-    state.x += planar * Math.sin(trackHeading);
-    state.z -= planar * Math.cos(trackHeading);
+    state.x = clamp(state.x + planar * Math.sin(trackHeading), -SIDE_LIMIT, SIDE_LIMIT);
+    state.z = Math.max(BASE_Z, state.z - planar * Math.cos(trackHeading));
     const rise = parkRise(state.x, state.z);
     const surface = ground(state.x, state.z) + rise;
     state.landing = Math.max(0, state.landing - dt);
@@ -142,7 +147,13 @@ export function createMotion(camera) {
     state.roll = lerp(state.roll, -slopeAt(state.x, state.z, state.heading + Math.PI / 2),
       response(10, dt));
 
-    if ((!state.airborne || state.y - surface < 1) && collides?.(state.x, state.z)) {
+    if (state.z <= BASE_Z) {
+      state.y = surface;
+      state.speed = 0;
+      state.finished = true;
+      state.riding = false;
+      state.airborne = false;
+    } else if ((!state.airborne || state.y - surface < 1) && collides?.(state.x, state.z)) {
       fallTime = 0.0001;
       state.crash = fallTime / bailDuration;
       state.riding = false;
@@ -161,18 +172,8 @@ export function createMotion(camera) {
   function look(dx, dy) {
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
     orbitYaw = clamp(orbitYaw + dx * 0.0032, -1.66, 1.66);
-    orbitPitch = firstPerson
-      ? clamp(orbitPitch - dy * 0.0024, -0.88, 0.78)
-      : clamp(orbitPitch + dy * 0.0024, -0.19, 0.52);
+    orbitPitch = clamp(orbitPitch + dy * 0.0024, -0.19, 0.52);
     lookIdle = 0;
-  }
-
-  function toggleCamera() {
-    firstPerson = !firstPerson;
-    lastMode = '';
-    cameraYaw = trackHeading;
-    orbitYaw = orbitPitch = 0;
-    return firstPerson;
   }
 
   function updateCamera(dt, mode = 'playing') {
@@ -196,42 +197,29 @@ export function createMotion(camera) {
         eye.z - Math.cos(aimYaw) * distance);
     } else {
       lookIdle += tick;
-      if (lookIdle > (firstPerson ? 2.5 : 1.05)) {
-        const center = response(firstPerson ? 1.6 : 2.35, tick);
+      if (lookIdle > 1.05) {
+        const center = response(2.35, tick);
         orbitYaw = lerp(orbitYaw, 0, center);
         orbitPitch = lerp(orbitPitch, 0, center);
       }
-      cameraYaw = lerp(cameraYaw, trackHeading * (firstPerson ? 0.95 : 0.76),
-        response(firstPerson ? 7 : 3.7, tick));
+      cameraYaw = lerp(cameraYaw, trackHeading * 0.76, response(3.7, tick));
       const yaw = cameraYaw + orbitYaw;
       const pace = clamp(s.speed / 34, 0, 1);
       const dx = Math.sin(yaw), dz = -Math.cos(yaw);
-      if (firstPerson) {
-        // Keep the rider's viewpoint attached to the stance at every speed.
-        const forward = 0.19;
-        const toeside = 0.33;
-        eye.set(s.x + Math.sin(s.heading) * forward + Math.cos(s.heading) * toeside,
-          s.y + 1.42 - pace * 0.08 - s.landing * 0.20 - (s.crash ? 0.35 : 0),
-          s.z - Math.cos(s.heading) * forward + Math.sin(s.heading) * toeside);
-        const aimPitch = clamp(-0.68 + orbitPitch - s.pitch * 0.23, -1.45, 0.30);
-        target.set(eye.x + dx * 14, eye.y + Math.tan(aimPitch) * 14, eye.z + dz * 14);
-        fov = 86 + pace * 4;
-      } else {
-        const reach = 3.65 + pace * 0.65 + (s.crash ? 0.32 : 0);
-        eye.set(s.x - dx * reach, 0, s.z - dz * reach);
-        const vibration = Math.pow(pace, 3);
-        const rumble = Math.sin(s.time * 35.2) + 0.36 * Math.sin(s.time * 52.7);
-        eye.y = ground(eye.x, eye.z) + 1.15 + pace * 0.23 + Math.sin(orbitPitch) * reach
-          + vibration * rumble * 0.009;
-        eye.y = Math.max(eye.y, ground(eye.x, eye.z) + 0.58);
-        const lead = 0.9 + pace * 0.85;
-        target.set(s.x + dx * lead, s.y + 1.15 + pace * 0.16, s.z + dz * lead);
-        eye.y += (s.y - ground(s.x, s.z)) * 0.72;
-        fov = 56 + pace * 13;
-      }
+      const reach = 3.65 + pace * 0.65 + (s.crash ? 0.32 : 0);
+      eye.set(s.x - dx * reach, 0, s.z - dz * reach);
+      const vibration = Math.pow(pace, 3);
+      const rumble = Math.sin(s.time * 35.2) + 0.36 * Math.sin(s.time * 52.7);
+      eye.y = ground(eye.x, eye.z) + 1.15 + pace * 0.23 + Math.sin(orbitPitch) * reach
+        + vibration * rumble * 0.009;
+      eye.y = Math.max(eye.y, ground(eye.x, eye.z) + 0.58);
+      const lead = 0.9 + pace * 0.85;
+      target.set(s.x + dx * lead, s.y + 1.15 + pace * 0.16, s.z + dz * lead);
+      eye.y += (s.y - ground(s.x, s.z)) * 0.72;
+      fov = 56 + pace * 13;
     }
 
-    if (!lastMode || (firstPerson && mode !== 'title')) {
+    if (!lastMode) {
       camera.position.copy(eye);
       focus.copy(target);
       camera.fov = fov;
@@ -247,5 +235,5 @@ export function createMotion(camera) {
     lastMode = mode;
   }
 
-  return { state, reset, update, look, updateCamera, toggleCamera, get firstPerson() { return firstPerson; } };
+  return { state, reset, update, look, updateCamera };
 }
