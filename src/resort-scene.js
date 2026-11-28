@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { ground } from './snow.js';
 import { WALL_START } from './quarterpipe.js';
-import { BASE_Z, LIFT_X, PISTE_WIDTH, BLACK_START, BLACK_END, blackCenter, pisteCenter } from './resort.js';
+import { BASE_Z, RUN_LENGTH, PARK_START, LIFT_X, PISTE_WIDTH, BLACK_START, BLACK_END, blackCenter, pisteCenter } from './resort.js';
 
 export function createResortScene(scene) {
   const timber = new MeshStandardMaterial({ color: 0x634739, roughness: 0.93 });
@@ -113,18 +113,21 @@ export function createResortScene(scene) {
 
   lodge(-24, -6, 12, 9, 'SUMMIT HUT');
   lodge(LIFT_X, -22, 14, 11, 'SUMMIT LIFT');
+  lodge(pisteCenter(-712) - 24, -712, 10, 8, 'TIMBERLINE PATROL', .22);
   lodge(-26, BASE_Z - 17, 27, 15, 'AFTERLIGHT LODGE', .26);
   lodge(23, BASE_Z - 22, 17, 11, 'RENTALS', -.22);
   lodge(LIFT_X, BASE_Z - 5, 19, 12, 'BASE LIFT');
 
-  trailSign(-7.6, -18, 'AFTERLIGHT BASIN', 'BASE  •  920 m', '#234c64', 5.9);
+  trailSign(-7.6, -18, 'AFTERLIGHT BASIN', `BASE  •  ${(RUN_LENGTH/1000).toFixed(2)} km`, '#234c64', 5.9);
   trailSign(pisteCenter(-82) - 11, -82, '←  POWDER & RAVEN', 'BLUE RUN  →', '#535178', 6.5);
-  trailSign(-23, -128, '◆  RAVEN CHUTE', 'LEFT  •  BLACK DIAMOND', '#222b39', 5.9);
+  trailSign(blackCenter(-124) - 6, -124, '◆  RAVEN CHUTE', 'LEFT  •  BLACK DIAMOND', '#222b39', 5.9);
   trailSign(blackCenter(-163) - 8.5, -163, '◆  RAVEN CHUTE', 'STEEP DESCENT', '#222b39');
   trailSign(blackCenter(-WALL_START) - 8.5, -WALL_START + 8, 'RAVEN WALL', 'QUARTERPIPE  ←', '#222b39', 4.2);
   trailSign(pisteCenter(-224) + 13, -224, 'BLUE RUN', 'FOLLOW THE BLUE MARKERS');
   trailSign(pisteCenter(-398) + 12.5, -398, 'EAST BOWL', 'UNGROOMED  →', '#535178');
-  trailSign(pisteCenter(-670) - 12, -670, 'BASE AREA', 'LODGE  •  CHAIRLIFT');
+  trailSign(pisteCenter(-735) - 12, -735, 'TIMBERLINE', 'BLUE RUN  •  BASE AREA');
+  trailSign(pisteCenter(-PARK_START) + 15, -PARK_START, 'MEADOW PARK', 'JUMPS & RAIL  →', '#70503b');
+  trailSign(pisteCenter(BASE_Z+200) - 11, BASE_Z+200, 'BASE AREA', 'LODGE  •  CHAIRLIFT');
   trailSign(-9, BASE_Z + 43, 'SLOW', 'BASE AREA', '#83462e', 3.6);
 
   const finish = new Group();

@@ -448,13 +448,13 @@ export function createRider(scene) {
     hip:v(),knee:v(),axis:v(),flex:v(),
     fit:makeSleeve(rig,legMat,'leg',side)
   }))
-  let filteredEdge=0, filteredCrouch=0, elapsed=0, lastZ=null
+  let filteredEdge=0, filteredCrouch=0, powderSink=0, elapsed=0, lastZ=null
   function update(state,dt=1/60){
     dt=Number.isFinite(dt)?THREE.MathUtils.clamp(dt,0,.1):1/60
     elapsed+=dt
     const t=state.time??elapsed, speed=Math.max(0,state.speed??0)
     const e=THREE.MathUtils.clamp(state.edge??0,-1,1)
-    if(lastZ===null || Math.abs((state.z??0)-lastZ)>20) {filteredEdge=e;filteredCrouch=0}
+    if(lastZ===null || Math.abs((state.z??0)-lastZ)>20) {filteredEdge=e;filteredCrouch=0;powderSink=0}
     lastZ=state.z??0
     filteredEdge=THREE.MathUtils.damp(filteredEdge,e,11,dt)
     const crash=THREE.MathUtils.clamp(Number(state.crash)||0,0,1)
@@ -464,8 +464,10 @@ export function createRider(scene) {
     const crouchTarget=.13*Math.min(speed/23,1)+Math.abs(filteredEdge)*.092
       +Math.max(0,(state.pitch??0)-.19)*.12+(state.airborne?.10:0)+(state.landing??0)*.46
     filteredCrouch=THREE.MathUtils.damp(filteredCrouch,crouchTarget,5,dt)
-    contact.visible = !state.airborne && !state.onFeature
-    root.position.set(state.x??0,state.y??0,state.z??0)
+    contact.visible = !state.airborne && !state.onFeature && !state.powder
+    const sinkTarget = state.powder && !state.airborne && !state.onFeature ? .065 : 0
+    powderSink = THREE.MathUtils.damp(powderSink, sinkTarget, 13, dt)
+    root.position.set(state.x??0,(state.y??0)-powderSink,state.z??0)
     root.rotation.order='YXZ'
     root.rotation.set(-(state.pitch??.21),-(state.heading??0),state.roll??0,'YXZ')
     // Tilt around the downhill steel edge and raise the center of the deck to keep the edge on the piste.

@@ -1,18 +1,18 @@
 // A detachable quad beside the piste. The cable, sheave wheels and moving
 // grips share a support height; the open chairs remain vertical on the slope.
 import * as THREE from 'three';
-import { BASE_Z, LIFT_X } from './resort.js';
+import { BASE_Z, RUN_LENGTH, LIFT_X } from './resort.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const SPAN = 84;
-const SPAN_COUNT = 11;
+const SPAN_COUNT = 17;
+const SPAN = (RUN_LENGTH + 2) / SPAN_COUNT;
 const TOWER_OFFSET = BASE_Z - 12;
 const CABLE_HEIGHT = 10.65;
 const LANE = 2.35;
 const SAG = 1.55;
 const SEGMENTS = 14;
 const CHAIR_GAP = 28;
-const CARRIERS_PER_LANE = SPAN_COUNT * SPAN / CHAIR_GAP;
+const CARRIERS_PER_LANE = Math.floor(SPAN_COUNT * SPAN / CHAIR_GAP);
 const UP = new THREE.Vector3(0, 1, 0);
 
 function fabricator() {

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { BASE_Z, BLACK_START, BLACK_END, blackCenter } from './resort.js'
+import { BASE_Z, BLACK_START, BLACK_END, PARK_START, PARK_END, blackCenter } from './resort.js'
 import spruceAtlas from './assets/frost-spruce.webp'
 
 // Each cell in this original, generated atlas contains a full-sized snow-covered
@@ -279,11 +279,13 @@ export function createForest(scene,ground,pisteCenter) {
             const rz=(row+random(row,seed+1))*bandLength
             if (rz < BASE_Z + 48 || rz > 35) continue
             const gap=random(row,seed+2)
-            const front=slot===0 && gap>.67 && rz < -110
-            const extent=front ? 28+gap*14 : 57+Math.pow(gap,1.22)*97
+            const glade = -rz > 440 && -rz < 1330 && Math.sin(-rz*.018+side*1.7) > .48
+            const front = slot<2 && glade && gap>.29
+            const extent = front ? 22+gap*14 : 54+Math.pow(gap,1.24)*96
             const rx=pisteCenter(rz)+extent*side
-            // Leave the open fall line clear as the piste bends away.
-            if (Math.abs(rx)<(front?38:51)) continue
+            // Leave the fall line and the terrain park lane open.
+            if (Math.abs(rx)<(front?22:49)) continue
+            if (-rz > PARK_START - 36 && -rz < PARK_END + 24 && side===1 && extent<38) continue
             if (-rz > BLACK_START - 18 && -rz < BLACK_END + 12 && Math.abs(rx-blackCenter(rz)) < 20) continue
             const n=Math.round((rz-8)/52)
             const lz=8+n*52

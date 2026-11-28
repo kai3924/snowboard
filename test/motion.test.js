@@ -4,7 +4,7 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { createMotion } from '../src/motion.js';
 import { parkFeature, parkRise } from '../src/park.js';
 import { ground, pisteCenter } from '../src/snow.js';
-import { BASE_Z, SIDE_LIMIT, blackAt, blackCenter, powderAt } from '../src/resort.js';
+import { BASE_Z, SIDE_LIMIT, PARK_START, blackAt, blackCenter, powderAt } from '../src/resort.js';
 import { wallHeight, nearWallLip } from '../src/quarterpipe.js';
 
 function run(motion, seconds, input = {}, hz = 60) {
@@ -93,14 +93,17 @@ test('title framing, mouse orbit, idle recenter and pause preserve the intended 
 });
 
 test('the resort has a winding groomer and an open powder shortcut on the fall line', () => {
-  assert.ok(pisteCenter(-180) > 30);
-  assert.ok(pisteCenter(-385) < -20);
+  assert.ok(pisteCenter(-205) > 30);
+  assert.ok(pisteCenter(-564) < -28);
   assert.equal(powderAt(pisteCenter(-180), -180), 0);
   assert.equal(powderAt(0, -180), 1);
   assert.equal(powderAt(0, BASE_Z), 0);
   const run = createRun().motion;
   run.reset(12);
-  for (let i = 0; i < 600 && !run.state.powder; i++) run.update(1 / 60);
+  for (let i = 0; i < 1050 && !run.state.powder; i++) {
+    const { x, travelHeading } = run.state;
+    run.update(1 / 60, { turn: (Math.atan2(-x,12) - travelHeading) * 2.8 });
+  }
   assert.ok(run.state.powder && run.state.z < -60);
 });
 
@@ -124,11 +127,19 @@ test('the black chute is steeper and rides faster than the groomer', () => {
   assert.ok(gain(blackCenter) > gain(pisteCenter) + 1);
 });
 
-test('riders reach the finite base and can start again at the summit', () => {
+test('the full blue run reaches the base without excessive airtime and can restart', () => {
   const motion = createRun().motion;
   motion.reset(8);
-  run(motion, 95);
+  let airborneFrames = 0;
+  for (let i = 0; i < 60 * 110 && !motion.state.finished; i++) {
+    const { x, z, travelHeading } = motion.state;
+    const heading = Math.atan2(pisteCenter(z - 12) - x, 12);
+    motion.update(1 / 60, { turn: (heading - travelHeading) * 2.8 });
+    airborneFrames += Number(motion.state.airborne);
+  }
   assert.ok(motion.state.finished);
+  assert.ok(airborneFrames / 60 < 2.5);
+  assert.ok(motion.state.distance >= Math.abs(BASE_Z));
   assert.equal(motion.state.z, BASE_Z);
   assert.equal(motion.state.speed, 0);
   assert.ok(Math.abs(motion.state.x) <= SIDE_LIMIT);
@@ -140,26 +151,24 @@ test('riders reach the finite base and can start again at the summit', () => {
 });
 
 test('first kicker has a clear bypass and supports launch and landing', () => {
-  const feature = parkFeature(0);
+  const feature = parkFeature(Math.floor(PARK_START / 94));
   const bypass = createRun().motion;
-  bypass.reset(8);
-  for (let i = 0; i < 360; i++) {
-    bypass.update(1 / 60);
-    assert.ok(!bypass.state.onFeature);
-    if (bypass.state.z >= feature.startZ - feature.approach) assert.ok(!bypass.state.airborne);
-  }
+  bypass.reset(18);
+  const startZ = feature.startZ + 3, startX = pisteCenter(startZ);
+  Object.assign(bypass.state, { x: startX, z: startZ, y: ground(startX,startZ) });
+  run(bypass, 1.1);
+  assert.ok(!bypass.state.onFeature && !bypass.state.airborne);
   assert.ok(bypass.state.z < feature.startZ - feature.approach);
-  assert.ok(bypass.state.speed * 3.6 > 60);
 
   const jump = createRun().motion;
   jump.reset(20);
-  jump.state.z = feature.startZ + 0.9;
+  jump.state.z = feature.startZ + 20;
   jump.state.x = pisteCenter(jump.state.z) + feature.offset;
   jump.state.y = ground(jump.state.x, jump.state.z);
   let peak = 0, landed = false;
   for (let i = 0; i < 360; i++) {
-    const deviation = jump.state.x - pisteCenter(jump.state.z) - feature.offset;
-    jump.update(1 / 120, { turn: -deviation * 0.85 });
+    const desired = Math.atan2(pisteCenter(jump.state.z - 9) + feature.offset - jump.state.x, 9);
+    jump.update(1 / 120, { turn: (desired - jump.state.travelHeading) * 3.2 });
     if (jump.state.airborne) peak = Math.max(peak, jump.state.y - ground(jump.state.x, jump.state.z));
     landed ||= jump.state.landing > 0;
   }
@@ -171,11 +180,13 @@ test('a natural roller releases at speed and stays grounded on a slow approach',
   const rideOver = speed => {
     const motion = createRun().motion;
     motion.reset(speed);
-    const z = -65, x = 0;
+    const z = -797, x = pisteCenter(z)+3;
     Object.assign(motion.state, { x, z, y: ground(x,z) });
     let peak = 0, landed = false;
-    for (let i = 0; i < 360 && motion.state.z > -92; i++) {
-      motion.update(1 / 120);
+    for (let i = 0; i < 410 && motion.state.z > -843; i++) {
+      const { x, z, travelHeading } = motion.state;
+      const desired = Math.atan2(pisteCenter(z - 9) + 3 - x, 9);
+      motion.update(1 / 120, { turn: (desired - travelHeading) * 2.8 });
       if (motion.state.airborne) peak = Math.max(peak, motion.state.y - ground(motion.state.x,motion.state.z));
       landed ||= motion.state.landing > 0;
     }
@@ -210,7 +221,7 @@ test('the left quarterpipe launches off its lip and lets the rider turn back int
 });
 
 test('the park includes rideable rails and preserves the through lane', () => {
-  const features = Array.from({ length: 10 }, (_, i) => parkFeature(i)).filter(Boolean);
+  const features = Array.from({ length: 20 }, (_, i) => parkFeature(i)).filter(Boolean);
   assert.deepEqual(new Set(features.map(feature => feature.kind)), new Set(['kicker', 'tabletop', 'rail']));
   for (const feature of features) {
     const z = feature.startZ - feature.approach * 0.8;
@@ -218,8 +229,9 @@ test('the park includes rideable rails and preserves the through lane', () => {
     assert.equal(parkRise(center, z), 0);
     assert.ok(parkRise(center + feature.offset, z) > 0.3);
   }
-  assert.equal(parkFeature(12), null);
-  const rail = parkFeature(2);
+  assert.equal(parkFeature(0), null);
+  assert.equal(parkFeature(16), null);
+  const rail = features.find(feature => feature.kind === 'rail');
   const z = rail.startZ - rail.approach - rail.deck / 2;
   const x = pisteCenter(z) + rail.offset;
   assert.equal(parkRise(x, z), rail.height);

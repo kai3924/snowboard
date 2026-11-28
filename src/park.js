@@ -1,6 +1,6 @@
 import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, MathUtils, Mesh, MeshStandardMaterial } from 'three';
 import { ground, pisteCenter } from './snow.js';
-import { BASE_Z } from './resort.js';
+import { PARK_START } from './resort.js';
 
 const spacing = 94;
 const styles = [
@@ -9,21 +9,11 @@ const styles = [
   { kind: 'rail', approach: 4.5, deck: 7.5, height: 0.72, width: 1.55 },
 ];
 
-function random(index, seed) {
-  let hash = Math.imul(index + 1, 1597334677) ^ Math.imul(seed, 2246822519);
-  hash = Math.imul(hash ^ (hash >>> 16), 3266489917);
-  return ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
-}
-
+const parkBand = Math.floor(PARK_START / spacing);
 export function parkFeature(index) {
-  if (index < 0 || index * spacing > -BASE_Z - 150 || (index > 2 && random(index, 2) < 0.20)) return null;
-  const style = styles[index < 3 ? index : Math.floor(random(index, 3) * styles.length)];
-  const side = index === 0 || random(index, 4) > 0.5 ? 1 : -1;
-  return {
-    ...style,
-    startZ: -(index * spacing + (index === 0 ? 34 : 18 + 33 * random(index, 5))),
-    offset: side * (7.4 + 2.3 * random(index, 6)),
-  };
+  const style = styles[index - parkBand];
+  if (!style) return null;
+  return { ...style, startZ: -(index * spacing + 35), offset: index === parkBand + 1 ? 22 : 19 };
 }
 
 function rise(feature, along, across) {

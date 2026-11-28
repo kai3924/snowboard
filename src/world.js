@@ -77,6 +77,6 @@ export function createWorld(container, initialQuality) {
   setQuality(initialQuality);
   return {
     state, update, render, resize, setQuality, look:motion.look,
-    reset() { motion.reset(8); snow.reset(); }
+    reset() { motion.reset(6); snow.reset(); }
   };
 }

@@ -8,7 +8,7 @@ const { clamp, lerp, degToRad } = MathUtils;
 const response = (rate, dt) => 1 - Math.exp(-rate * dt);
 const gravity = 9.81;
 const bailDuration = 1.55;
-const contactProbe = 0.50;
+const contactProbe = 0.85;
 
 function rideHeight(x,z) {
   return ground(x,z) + wallHeight(x,z);
@@ -119,7 +119,7 @@ export function createMotion(camera) {
     const carveFriction = edge * edge * speed * 0.055 + skid * speed * 0.074;
     const skidBrake = brakeAmount * (7.3 + speed * 0.14);
     const acceleration = state.airborne ? -0.002 * speed * speed
-      : (1.38 + 0.19 * blackRun) * gravity * Math.sin(pitch) - drag - baseFriction - carveFriction - skidBrake;
+      : (1.09 + 0.20 * blackRun) * gravity * Math.sin(pitch) - drag - baseFriction - carveFriction - skidBrake;
     const remaining = state.z - BASE_Z;
     const baseSpeed = Math.sqrt(Math.max(16, 8.4 * remaining));
     state.speed = clamp(speed + acceleration * dt, 0, Math.min(31.5 + 6.5 * blackRun, baseSpeed));
@@ -138,18 +138,24 @@ export function createMotion(camera) {
       if (offLip) {
         verticalSpeed = clamp(surfaceSpeed, -4, 9);
         state.airborne = true;
-      } else if (!state.onFeature && rise < 0.04 && horizontalSpeed > 6) {
+      } else if (!state.onFeature && rise < 0.04 && horizontalSpeed > 8) {
         // Contact can push the board up, but cannot pull it down over a crest.
         const probeX = forwardX * contactProbe, probeZ = forwardZ * contactProbe;
         const uphill = rideHeight(priorX - probeX, priorZ - probeZ);
         const downhill = rideHeight(priorX + probeX, priorZ + probeZ);
         const curvature = (uphill + downhill - 2 * state.y) / (contactProbe * contactProbe);
-        const contactAcceleration = -gravity * (1 + 0.25 * powderWeight);
+        const leavingWall = forwardX < -0.18 && nearWallLip(state.x,state.z);
+        const contactAcceleration = -gravity * (1.22 + 0.48 * powderWeight);
         const tangentSpeed = (downhill - uphill) * horizontalSpeed / (2 * contactProbe);
-        if (curvature * horizontalSpeed ** 2 < contactAcceleration &&
+        const lookAhead = 2.1;
+        const travelTime = lookAhead / horizontalSpeed;
+        const aheadHeight = rideHeight(priorX + forwardX * lookAhead, priorZ + forwardZ * lookAhead);
+        const visibleClearance = state.y + (tangentSpeed - gravity * travelTime * 0.5) * travelTime - aheadHeight;
+        if ((leavingWall || visibleClearance > 0.035 + 0.055 * powderWeight) &&
+            curvature * horizontalSpeed ** 2 < contactAcceleration &&
             state.y + (tangentSpeed - gravity * dt * 0.5) * dt > surface) {
-          wallFlight = forwardX < -0.18 && nearWallLip(state.x,state.z);
-          verticalSpeed = wallFlight ? clamp(tangentSpeed, 4.3, 6.2) : tangentSpeed;
+          wallFlight = leavingWall;
+          verticalSpeed = wallFlight ? clamp(tangentSpeed, 3.8, 5.7) : Math.min(tangentSpeed,2.35);
           state.airborne = true;
         }
       }
