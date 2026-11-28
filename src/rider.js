@@ -448,6 +448,7 @@ export function createRider(scene) {
     hip:v(),knee:v(),axis:v(),flex:v(),
     fit:makeSleeve(rig,legMat,'leg',side)
   }))
+  const grabTarget=v(), inverseBody=new THREE.Quaternion()
   let filteredEdge=0, filteredCrouch=0, elapsed=0, lastZ=null
   function update(state,dt=1/60){
     dt=Number.isFinite(dt)?THREE.MathUtils.clamp(dt,0,.1):1/60
@@ -461,8 +462,9 @@ export function createRider(scene) {
     const fall=crash>0?THREE.MathUtils.smoothstep(crash,0,.31):0
     const motion=Math.min(speed/18,1)
     const bob=(Math.sin(t*7.35)+.4*Math.sin(t*12.45+.8))*.009*motion
+    const grab=state.grab??0
     const crouchTarget=.13*Math.min(speed/23,1)+Math.abs(filteredEdge)*.092
-      +Math.max(0,(state.pitch??0)-.19)*.12+(state.airborne?.10:0)+(state.landing??0)*.46
+      +Math.max(0,(state.pitch??0)-.19)*.12+(state.airborne?.10:0)+(state.landing??0)*.46+.19*grab
     filteredCrouch=THREE.MathUtils.damp(filteredCrouch,crouchTarget,5,dt)
     contact.visible = !state.airborne && !state.onFeature && !state.powder
     const edgeClearance = state.powder && !state.airborne ? .035 : 0
@@ -479,6 +481,8 @@ export function createRider(scene) {
     body.rotation.set(-.036+.05*motion, -1.105+.11*filteredEdge-.06*motion,
       -boardEdge*.42-.11-.10*motion - .88*fall,'ZXY')
     body.updateMatrix()
+    if (grab>0.001) grabTarget.set(.11,.051,-.43).sub(body.position)
+      .applyQuaternion(inverseBody.copy(body.quaternion).invert())
     // Two-bone inverse kinematics distribute hip motion over both bent legs while boots stay on their mounts.
     for (const leg of legs) {
       const s=leg.side
@@ -504,6 +508,10 @@ export function createRider(scene) {
       arm.shoulder.set(s*.196,.413,-.002)
       arm.elbow.set(s*(.265+.047*motion+.05*Math.abs(counter)+.12*fall),.163+leading*.036+counter*.056+.11*fall+swing,-.019-leading*.051-.02*motion)
       arm.wrist.set(s*(.274+.085*motion+counter*.063+.19*fall),-.014+leading*.110+counter*.14+.24*fall+swing*1.65,-.174-leading*.062-.038*motion)
+      if (s<0 && grab>0.001) {
+        arm.wrist.lerp(grabTarget,grab)
+        arm.elbow.y-=.20*grab
+      }
       // Hanging sleeves narrow at a secured wrist, while the mittens follow their last joint.
       arm.fit(arm.wrist,arm.elbow,arm.shoulder)
       arm.hand.position.copy(arm.wrist)

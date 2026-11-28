@@ -6,7 +6,8 @@ import { BASE_Z, SIDE_LIMIT, blackAt, redAt, needleAt, powderAt, smooth } from '
 
 const { clamp, lerp, degToRad } = MathUtils;
 const response = (rate, dt) => 1 - Math.exp(-rate * dt);
-const gravity = 9.81;
+const gravity = 8.15;
+const contactGravity = 9.81;
 const bailDuration = 1.55;
 const contactProbe = 0.85;
 
@@ -29,6 +30,7 @@ export function createMotion(camera) {
   const focus = new Vector3();
   let trackHeading, powderWeight, brakeAmount, fallTime, brakeSide, verticalSpeed, surfaceSpeed;
   let wallFlight = false;
+  let popBuffer=0, grabDuration=0;
   let orbitYaw, orbitPitch, lookIdle, cameraYaw, lastMode, cameraTime;
 
   function placeOnPiste(z, speed) {
@@ -37,16 +39,17 @@ export function createMotion(camera) {
     powderWeight = brakeAmount = fallTime = verticalSpeed = surfaceSpeed = 0;
     brakeSide = 1;
     wallFlight = false;
+    popBuffer=grabDuration=0;
     Object.assign(state, {
       x, z, y: ground(x, z), speed, heading: trackHeading, travelHeading: trackHeading,
       pitch: slopeAt(x, z, trackHeading), roll: -slopeAt(x, z, trackHeading + Math.PI / 2),
       edge: 0, turnLean: 0, slip: 0, brake: 0, bump: 0,
-      crash: 0, powder: false, finished: false, blackRun: false, redRun: false, needleRun: false, riding: true, airborne: false, onFeature: false, landing: 0,
+      crash: 0, powder: false, finished: false, blackRun: false, redRun: false, needleRun: false, riding: true, airborne: false, onFeature: false, landing: 0, grab: 0,
     });
   }
 
   function reset(startSpeed = 0) {
-    state.time = state.distance = 0;
+    state.time = state.distance = state.trickPoints = 0;
     placeOnPiste(0, startSpeed);
     orbitYaw = orbitPitch = cameraTime = 0;
     cameraYaw = trackHeading * 0.76;
@@ -55,7 +58,7 @@ export function createMotion(camera) {
   }
   reset();
 
-  function step(dt, turn, brake, collides) {
+  function step(dt, turn, brake, grab, collides) {
     state.time += dt;
     if (fallTime > 0) {
       fallTime += dt;
@@ -72,6 +75,7 @@ export function createMotion(camera) {
     }
     if (!state.riding) return;
 
+    popBuffer = Math.max(0, popBuffer-dt);
     const blackRun = blackAt(state.x, state.z);
     const needleRun = needleAt(state.x, state.z);
     const redRun = redAt(state.x, state.z);
@@ -120,8 +124,8 @@ export function createMotion(camera) {
     const baseFriction = 0.10 + 0.49 * powderWeight;
     const carveFriction = edge * edge * speed * 0.055 + skid * speed * 0.074;
     const skidBrake = brakeAmount * (7.3 + speed * 0.14);
-    const acceleration = state.airborne ? -0.002 * speed * speed
-      : (1.07 + 0.20 * expert) * gravity * Math.sin(pitch) - drag - baseFriction - carveFriction - skidBrake;
+    const acceleration = state.airborne ? -0.0018 * speed * speed
+      : (1.12 + 0.22 * expert) * gravity * Math.sin(pitch) - drag - baseFriction - carveFriction - skidBrake;
     const remaining = state.z - BASE_Z;
     const baseSpeed = Math.sqrt(Math.max(16, 8.4 * remaining));
     state.speed = clamp(speed + acceleration * dt, 0, Math.min(31.5 + 5.5 * expert + 3.5 * needleRun + 2.8 * redRun, baseSpeed));
@@ -135,9 +139,17 @@ export function createMotion(camera) {
     const rise = parkRise(state.x, state.z);
     const surface = rideHeight(state.x, state.z) + rise;
     state.landing = Math.max(0, state.landing - dt);
+    let trickReward=0;
     if (!state.airborne) {
+      const canPop = popBuffer > 0 && horizontalSpeed > 3.3 && brakeAmount < .6;
       const offLip = state.onFeature && state.y - surface > Math.max(0.12, speed * dt * 0.40);
-      if (offLip) {
+      if (canPop) {
+        popBuffer=0;
+        state.airborne=true;
+        wallFlight = forwardX < -0.18 && nearWallLip(state.x,state.z);
+        const tangent = state.onFeature ? surfaceSpeed : -Math.tan(pitch)*horizontalSpeed;
+        verticalSpeed = 2.5+clamp(tangent*.65,-.85,3.4);
+      } else if (offLip) {
         verticalSpeed = clamp(surfaceSpeed, -4, 9);
         state.airborne = true;
       } else if (horizontalSpeed > 8 && !atSlideFeature(priorX,priorZ)) {
@@ -150,13 +162,13 @@ export function createMotion(camera) {
         const curvature = (uphill + downhill - 2 * state.y) / (contactProbe * contactProbe);
         const leavingWall = forwardX < -0.18 && nearWallLip(state.x,state.z);
         const onWallFace = wallHeight(priorX,priorZ) > 0.28;
-        const contactAcceleration = -gravity * (1.22 + 0.48 * powderWeight);
+        const contactAcceleration = -contactGravity * (1.22 + 0.48 * powderWeight);
         const tangentSpeed = (downhill - uphill) * horizontalSpeed / (2 * contactProbe);
         const lookAhead = 2.1;
         const travelTime = lookAhead / horizontalSpeed;
         const aheadX = priorX + forwardX * lookAhead, aheadZ = priorZ + forwardZ * lookAhead;
         const aheadHeight = rideHeight(aheadX,aheadZ) + parkRise(aheadX,aheadZ);
-        const visibleClearance = state.y + (tangentSpeed - gravity * travelTime * 0.5) * travelTime - aheadHeight;
+        const visibleClearance = state.y + (tangentSpeed - contactGravity * travelTime * 0.5) * travelTime - aheadHeight;
         if ((leavingWall || (!onWallFace && visibleClearance > 0.035 + 0.055 * powderWeight)) &&
             curvature * horizontalSpeed ** 2 < contactAcceleration &&
             state.y + (tangentSpeed - gravity * dt * 0.5) * dt > surface) {
@@ -168,11 +180,14 @@ export function createMotion(camera) {
       if (state.airborne) state.speed = horizontalSpeed;
     }
     if (state.airborne) {
+      if (grab) grabDuration+=dt;
       state.y += (verticalSpeed - gravity * dt * 0.5) * dt;
       verticalSpeed -= gravity * dt;
       if (state.y <= surface) {
         state.airborne = false;
         wallFlight = false;
+        if (grabDuration >= .16) trickReward = Math.round(100+150*Math.min(1.5,grabDuration));
+        grabDuration=0;
         const surfacePitch = slopeAt(state.x, state.z, trackHeading);
         const impact = Math.max(0, -verticalSpeed * Math.cos(surfacePitch) - state.speed * Math.sin(surfacePitch));
         if (impact > 0.9) state.landing = clamp(impact * 0.069, 0.10, 0.34);
@@ -183,6 +198,7 @@ export function createMotion(camera) {
       surfaceSpeed = clamp((surface - state.y) / dt, -12, 12);
       state.y = surface;
     }
+    state.grab = lerp(state.grab, state.airborne && grab ? 1 : 0, response(16,dt));
     state.onFeature = !state.airborne && rise > 0.04;
     state.distance += path;
 
@@ -206,16 +222,19 @@ export function createMotion(camera) {
       fallTime = 0.0001;
       state.crash = fallTime / bailDuration;
       state.riding = false;
+      grabDuration=0;
     }
+    if (!state.crash) state.trickPoints+=trickReward;
   }
 
   function update(dt, input = {}, collides) {
     const elapsed = clamp(dt, 0, 0.15);
     if (!elapsed) return;
     const turn = clamp(Number(input.turn) || 0, -1, 1);
+    if (input.pop && state.riding && !state.airborne) popBuffer=.13;
     const count = Math.ceil(elapsed * 90);
     const interval = elapsed / count;
-    for (let i = 0; i < count; i++) step(interval, turn, !!input.brake, collides);
+    for (let i = 0; i < count; i++) step(interval, turn, !!input.brake, !!input.grab, collides);
   }
 
   function look(dx, dy) {

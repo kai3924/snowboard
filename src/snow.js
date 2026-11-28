@@ -24,7 +24,10 @@ export function ground(x, z) {
     - 12 * smooth(115, 270, depth)
     - 20 * smooth(450, 612, depth)
     - 27 * smooth(755, 992, depth)
-    - 15 * smooth(1150, 1335, depth);
+    - 15 * smooth(1150, 1335, depth)
+    - 17 * smooth(1435, 1572, depth)
+    - 26 * smooth(1767, 1940, depth)
+    - 10.5 * smooth(2055, 2155, depth);
   const leeSlope = 5.3 * Math.sin(x * 0.023 + depth * 0.0032)
     + 2.7 * Math.sin(x * 0.040 - depth * 0.008);
   const mountain = smooth(20, 145, depth) * (1 - smooth(RUN_LENGTH - 160, RUN_LENGTH - 28, depth));

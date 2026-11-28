@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { BASE_Z, RUN_LENGTH, LIFT_X } from './resort.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const SPAN_COUNT = 17;
+const SPAN_COUNT = Math.round(RUN_LENGTH / 85);
 const SPAN = (RUN_LENGTH + 2) / SPAN_COUNT;
 const TOWER_OFFSET = BASE_Z - 12;
 const CABLE_HEIGHT = 10.65;

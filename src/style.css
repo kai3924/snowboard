@@ -24,3 +24,14 @@ dialog{border:1px solid #63717b88;border-radius:14px;padding:28px;width:min(410p
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
 
 .finish-actions{margin-top:24px}.finish-actions kbd{border-color:#0005}
+
+.slalom-progress{display:none;position:absolute;left:50%;top:clamp(74px,11vh,112px);transform:translateX(-50%);padding:8px 14px;border:1px solid #e1f5ff63;border-radius:22px;background:#17242edb;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.13em;white-space:nowrap;pointer-events:none}
+body[data-mode=playing] .slalom-progress:not([hidden]),body[data-mode=paused] .slalom-progress:not([hidden]){display:block}
+.slalom-progress strong{padding-left:8px;color:#ffd1ab}
+.finish-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0;border-top:1px solid var(--line);padding-top:16px}
+.finish-stats dt{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:#c4d2dc}
+.finish-stats dd{font-size:20px;font-weight:700;margin:4px 0 0}
+@media(pointer:coarse){body:not([data-mode=title]) .hud{bottom:83px}.touch-pad{left:var(--pad);justify-content:flex-end}.touch-pad button[data-pop],.touch-pad button[data-hold=grab]{font-size:11px;font-weight:700}}
+@media(max-width:700px) and (pointer:fine){.ride-hint{bottom:12px;left:var(--pad);right:auto}.hud{bottom:52px}}
+
+#slalom-clock{padding-left:10px;letter-spacing:.04em;color:#e3edf4;font-variant-numeric:tabular-nums}

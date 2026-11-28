@@ -5,6 +5,7 @@ import { createMotion } from '../src/motion.js';
 import { parkFeatures, parkRise } from '../src/park.js';
 import { ground, pisteCenter } from '../src/snow.js';
 import { BASE_Z, SIDE_LIMIT, blackAt, blackCenter, redAt, redCenter, needleAt, needleCenter, powderAt } from '../src/resort.js';
+import { createSlalom, gates } from '../src/slalom.js';
 import { wallHeight, nearWallLip } from '../src/quarterpipe.js';
 
 function run(motion, seconds, input = {}, hz = 60) {
@@ -266,4 +267,40 @@ test('Meadow Park has seven rideable features and keeps the groomer clear', () =
   const lipX = pisteCenter(lipZ)+jump.offset, landingX = pisteCenter(landingZ)+jump.offset;
   assert.equal(parkRise(pisteCenter(lipZ-2)+jump.offset,lipZ-2),0);
   assert.ok(ground(landingX,landingZ)+parkRise(landingX,landingZ)>ground(lipX,lipZ)+jump.height);
+});
+
+test('a manual pop can land a scored grab once and resets at the summit', () => {
+  const motion = createRun().motion;
+  motion.reset(6);
+  motion.update(1/60,{ pop:true });
+  assert.ok(motion.state.airborne);
+  run(motion,1,{ grab:true });
+  assert.ok(!motion.state.airborne && motion.state.trickPoints>100);
+  const points=motion.state.trickPoints;
+  run(motion,1,{ grab:true });
+  assert.equal(motion.state.trickPoints,points);
+  motion.reset(6);
+  assert.equal(motion.state.trickPoints,0);
+});
+
+test('the extended mountain supports a clean, timed slalom', () => {
+  const result=createSlalom();
+  const motion=createRun().motion;
+  motion.reset(22);
+  const z=-1480, x=pisteCenter(z);
+  Object.assign(motion.state,{ x,z,y:ground(x,z) });
+  for (let i=0;i<3600&&!motion.state.finished;i++) {
+    const { x,z,time,travelHeading }=motion.state;
+    const gate=gates.find(item=>z>item.z);
+    const aim=gate ? Math.atan2(gate.x-x,Math.max(8,z-gate.z)) : Math.atan2(pisteCenter(z-12)-x,12);
+    motion.update(1/60,{ turn:(aim-travelHeading)*2.9 });
+    result.update(x,z,motion.state.x,motion.state.z,motion.state.riding,time,motion.state.time);
+  }
+  assert.ok(motion.state.finished && motion.state.z < -2200);
+  assert.equal(result.passed,gates.length);
+  assert.ok(result.points>2000);
+  assert.ok(result.elapsed>15 && result.elapsed<35);
+  result.reset();
+  assert.equal(result.passed,0);
+  assert.equal(result.points,0);
 });

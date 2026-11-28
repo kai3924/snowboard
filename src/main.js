@@ -2,6 +2,7 @@ import './style.css';
 import { icon } from './icons.js';
 import { createAudio } from './audio.js';
 import { BASE_Z } from './resort.js';
+import { gates, SLALOM_START, SLALOM_END } from './slalom.js';
 
 const $ = selector => document.querySelector(selector);
 const body = document.body;
@@ -14,11 +15,13 @@ const held = new Set();
 const audio = createAudio();
 const supportsTouch = matchMedia('(pointer:coarse)').matches;
 let mode = 'title', panel = '', world, worldPromise, lastFrame = 0, pendingStart = false;
-let noticeTimer, drag = null;
+let noticeTimer, drag = null, queuedPop=false;
 let quality = readSetting('quality') === 'ultra' ? 'ultra' : 'high';
 let muted = readSetting('muted') === 'true';
 let hadLock = false;
 const speedText = $('#speed'), remainingText = $('#distance'), surfaceText = $('#surface-status');
+const scoreText = $('#score'), slalomStatus = $('#slalom-progress'), slalomCount = $('#slalom-count'), slalomClock = $('#slalom-clock');
+const score = () => world.state.trickPoints + world.slalom.points;
 for (const item of document.querySelectorAll('i[data-icon]')) item.innerHTML = icon(item.dataset.icon);
 
 function readSetting(key) { try { return localStorage.getItem('ridgeline.'+key); } catch { return null; } }
@@ -33,7 +36,7 @@ function soundUI() {
 soundUI();
 
 function setMode(value) { mode=value; body.dataset.mode=value; }
-function clearInput() { keys.clear(); held.clear(); drag=null; }
+function clearInput() { keys.clear(); held.clear(); drag=null; queuedPop=false; }
 function notify(message,ms=2400) {
   const el=$('#notice'); el.textContent=message; el.classList.add('visible');
   clearTimeout(noticeTimer); noticeTimer=setTimeout(()=>el.classList.remove('visible'),ms);
@@ -55,14 +58,19 @@ function closePanel() { if(modal.open) modal.close(); panel=''; }
 function showPanel(name) {
   panel=name;
   if (name==='controls') {
-    content.innerHTML='<h2>Controls</h2><dl class="key-list"><div><dt>Carve left / right</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Brake</dt><dd><kbd>↓</kbd></dd></div><div><dt>Look around</dt><dd><kbd>Mouse</kbd></dd></div><div><dt>Reset to the top</dt><dd><kbd>R</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl><p class="dialog-note">Follow the blue markers to stay on the groomer. Carve past them to drop into the powder bowls.'+(supportsTouch?' Use the on-screen arrows to carve and drag the slope to look around.':'')+'</p>';
+    content.innerHTML='<h2>Controls</h2><dl class="key-list"><div><dt>Carve left / right</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Brake</dt><dd><kbd>↓</kbd></dd></div><div><dt>Pop a jump</dt><dd><kbd>Space</kbd></dd></div><div><dt>Grab the board in the air</dt><dd><kbd>X</kbd></dd></div><div><dt>Look around</dt><dd><kbd>Mouse</kbd></dd></div><div><dt>Reset to the top</dt><dd><kbd>R</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl><p class="dialog-note">Land your grabs cleanly and ride through the Lower Glades slalom gates to score.'+(supportsTouch?' Use the on-screen arrows to carve and drag the slope to look around.':'')+'</p>';
   } else if (name==='settings') {
     content.innerHTML='<h2>Settings</h2><div class="setting-line"><span>Graphics quality</span><div class="segmented" aria-label="Graphics quality"><button data-quality="high">High</button><button data-quality="ultra">Ultra</button></div></div><div class="setting-line"><span>Mountain audio</span><div class="segmented" aria-label="Mountain audio"><button data-sound="on">On</button><button data-sound="off">Off</button></div></div>';
     syncSettings();
   } else if (name==='paused') {
     content.innerHTML='<h2>Run paused.</h2><div class="pause-actions"><button class="primary" data-action="resume">Resume run <i data-icon>'+icon('arrow')+'</i></button><button class="secondary" data-action="restart">Restart at the top</button><button class="secondary" data-action="settings">Settings</button><button class="secondary" data-action="leave">Back to title</button></div>';
   } else if (name==='finished') {
-    content.innerHTML='<h2>Afterlight Base</h2><p class="dialog-note">Run complete.</p><div class="pause-actions finish-actions"><button class="primary" data-action="restart">Back to summit <kbd>R</kbd></button><button class="secondary" data-action="leave">Back to title</button></div>';
+    const points=score();
+    const best=Math.max(points,Number(readSetting('bestScore'))||0);
+    writeSetting('bestScore',best);
+    const cleanSlalom=world.slalom.passed===gates.length
+      ? `<p class="dialog-note">Clean slalom · ${world.slalom.elapsed.toFixed(1)} s</p>` : '';
+    content.innerHTML=`<h2>Afterlight Base</h2><dl class="finish-stats"><div><dt>Run score</dt><dd>${points}</dd></div><div><dt>Best score</dt><dd>${best}</dd></div><div><dt>Gates</dt><dd>${world.slalom.passed} / ${gates.length}</dd></div></dl>${cleanSlalom}<div class="pause-actions finish-actions"><button class="primary" data-action="restart">Back to summit <kbd>R</kbd></button><button class="secondary" data-action="leave">Back to title</button></div>`;
   } else if (name==='error') {
     content.innerHTML='<h2>Slope unavailable</h2><p class="dialog-note">The 3D scene could not start. Enable hardware acceleration in your browser and try again.</p>';
   }
@@ -96,6 +104,10 @@ function updateHUD() {
   const {speed,z,powder,finished,blackRun,redRun,needleRun} = world.state;
   speedText.textContent=String(Math.round(speed*3.6));
   remainingText.textContent=String(Math.max(0,Math.ceil(z-BASE_Z)));
+  scoreText.textContent=String(score());
+  slalomStatus.hidden=z>-SLALOM_START+34 || z<-SLALOM_END;
+  slalomCount.textContent=`${world.slalom.passed} / ${gates.length}`;
+  slalomClock.textContent=`${world.slalom.elapsed.toFixed(1)} s`;
   surfaceText.textContent=finished ? 'Base area' : needleRun ? '◆◆ The Needle' : redRun ? 'Sundown Ridge' : blackRun ? '◆ Raven Chute' : powder ? 'Deep powder' : 'Groomed piste';
 }
 async function start() {
@@ -106,7 +118,7 @@ async function start() {
     await loadWorld();
     closePanel(); clearInput(); world.reset(); setMode('playing'); lastFrame=performance.now(); updateHUD();
     world.render(0,'playing');
-    if(!supportsTouch) notify('Follow the blue markers or cut through the powder',3200);
+    if(!supportsTouch) notify('Space to pop · X to grab in the air',3200);
   } catch { setMode('title'); releaseMouse(); audio.pause(); showPanel('error'); }
   finally { pendingStart=false; startButton.disabled=false; startButton.querySelector('span').textContent='Start run'; }
 }
@@ -132,10 +144,11 @@ window.addEventListener('keydown',e=>{
     e.preventDefault(); resetRun(); resume(); return;
   }
   if(mode!=='playing') return;
-  if(['ArrowLeft','ArrowRight','ArrowDown','KeyA','KeyD','KeyS','KeyR','Escape','KeyP'].includes(e.code)) {
+  if(['ArrowLeft','ArrowRight','ArrowDown','KeyA','KeyD','KeyS','KeyR','Space','KeyX','Escape','KeyP'].includes(e.code)) {
     e.preventDefault(); keys.add(e.code);
     if(e.repeat)return;
     if(e.code==='KeyR')resetRun();
+    if(e.code==='Space')queuedPop=true;
     if(e.code==='Escape'||e.code==='KeyP')pause();
   }
 });
@@ -155,15 +168,22 @@ for(const b of document.querySelectorAll('[data-hold]')){
   b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);held.add(b.dataset.hold);});
   b.addEventListener('lostpointercapture',()=>held.delete(b.dataset.hold));
 }
+document.querySelector('[data-pop]').addEventListener('pointerdown',e=>{e.preventDefault();queuedPop=true;});
 function tick(now) {
   requestAnimationFrame(tick);
   const dt=Math.min(Math.max(0,(now-lastFrame)/1000),.15);lastFrame=now;
   if(mode!=='playing'||!world)return;
   const left=keys.has('ArrowLeft')||keys.has('KeyA')||held.has('left');
   const right=keys.has('ArrowRight')||keys.has('KeyD')||held.has('right');
-  const priorCrash=world.state.crash;
+  const priorCrash=world.state.crash, priorTricks=world.state.trickPoints;
   const wasLanding=world.state.landing;
-  world.update(dt,{turn:Number(right)-Number(left),brake:keys.has('ArrowDown')||keys.has('KeyS')||held.has('brake')});
+  world.update(dt,{
+    turn:Number(right)-Number(left),brake:keys.has('ArrowDown')||keys.has('KeyS')||held.has('brake'),
+    pop:queuedPop,grab:keys.has('KeyX')||held.has('grab'),
+  });
+  queuedPop=false;
+  if (world.state.trickPoints>priorTricks) notify(`Grab landed  +${world.state.trickPoints-priorTricks}`,1600);
+  else if (world.slalom.award) notify(`Gate  +${world.slalom.award}`,1050);
   if(!priorCrash&&world.state.crash){audio.crash();notify('Caught an edge · recovering',1600);}
   if(priorCrash&&!world.state.crash)audio.land();
   else if(!wasLanding&&world.state.landing)audio.land();

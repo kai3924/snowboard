@@ -279,7 +279,7 @@ export function createForest(scene,ground,pisteCenter) {
             const rz=(row+random(row,seed+1))*bandLength
             if (rz < BASE_Z + 48 || rz > 35) continue
             const gap=random(row,seed+2)
-            const glade = -rz > 440 && -rz < 1330 && Math.sin(-rz*.018+side*1.7) > .48
+            const glade = -rz > 440 && rz > BASE_Z + 144 && Math.sin(-rz*.018+side*1.7) > .48
             const front = slot<2 && glade && gap>.29
             const extent = front ? 22+gap*14 : 54+Math.pow(gap,1.24)*96
             const rx=pisteCenter(rz)+extent*side

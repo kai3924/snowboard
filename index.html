@@ -49,14 +49,15 @@
         <div class="condition"><i data-icon="surface"></i><div><small>Surface</small><strong>Packed powder</strong></div></div>
         <div class="condition"><i data-icon="sunset"></i><div><small>Light</small><strong>Blue hour</strong></div></div>
       </div>
-      <div class="run-type"><span class="trail-sign"><b></b><b></b></span> 1.45 km to base</div>
+      <div class="run-type"><span class="trail-sign"><b></b><b></b></span> 2.25 km to base</div>
     </footer>
     <section class="hud" aria-label="Run statistics">
       <div class="hud-location"><span class="session-dot"></span><span id="surface-status">Groomed piste</span></div>
-      <div class="readout"><div><strong id="speed">0</strong><small>km/h</small></div><span></span><div><strong id="distance">1450</strong><small>m to base</small></div></div>
+      <div class="readout"><div><strong id="speed">0</strong><small>km/h</small></div><span></span><div><strong id="distance">2250</strong><small>m to base</small></div><span></span><div><strong id="score">0</strong><small>pts</small></div></div>
     </section>
-    <div class="ride-hint"><kbd>R</kbd> Summit <span></span><kbd>Esc</kbd> Pause</div>
-    <div class="touch-pad"><button data-hold="left" aria-label="Carve left">←</button><button data-hold="brake" aria-label="Brake">↓</button><button data-hold="right" aria-label="Carve right">→</button></div>
+    <div id="slalom-progress" class="slalom-progress" hidden>Slalom <strong id="slalom-count">0 / 11</strong><span id="slalom-clock">0.0 s</span></div>
+    <div class="ride-hint"><kbd>Space</kbd> Pop <span></span><kbd>X</kbd> Grab <span></span><kbd>R</kbd> Summit <span></span><kbd>Esc</kbd> Pause</div>
+    <div class="touch-pad"><button data-hold="left" aria-label="Carve left">←</button><button data-hold="brake" aria-label="Brake">↓</button><button data-hold="right" aria-label="Carve right">→</button><button data-pop aria-label="Jump">Pop</button><button data-hold="grab" aria-label="Grab the board">Grab</button></div>
     <div id="notice" role="status"></div>
     <dialog id="modal">
       <div class="dialog-head"><div class="eyebrow"><span class="session-dot"></span> Ridgeline</div><button class="iconbutton" id="close-modal" aria-label="Close panel"><i data-icon="close"></i></button></div>

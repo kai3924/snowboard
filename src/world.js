@@ -6,6 +6,7 @@ import { createSky } from './sky.js';
 import { createLift } from './lift.js';
 import { createMotion } from './motion.js';
 import { createPark } from './park.js';
+import { createSlalom } from './slalom.js';
 import { createResortScene } from './resort-scene.js';
 
 export function createWorld(container, initialQuality) {
@@ -30,6 +31,7 @@ export function createWorld(container, initialQuality) {
   scene.add(key, key.target);
   const motion = createMotion(camera);
   const state = motion.state;
+  const slalom = createSlalom();
   const sky = createSky(scene);
   const snow = createSnow(scene);
   const trees = createForest(scene, ground, pisteCenter);
@@ -59,7 +61,9 @@ export function createWorld(container, initialQuality) {
   }
   function collides(x, z) { return trees.collides(x, z) || resort.collides(x, z); }
   function update(dt, input) {
+    const { x,z,time } = state;
     motion.update(dt, input, collides);
+    slalom.update(x,z,state.x,state.z,state.riding && !state.crash,time,state.time);
   }
   function render(dt, mode) {
     motion.updateCamera(dt,mode);
@@ -75,7 +79,7 @@ export function createWorld(container, initialQuality) {
   const lightOffset = new THREE.Vector3(-20,38,-15);
   setQuality(initialQuality);
   return {
-    state, update, render, resize, setQuality, look:motion.look,
-    reset() { motion.reset(6); snow.reset(); }
+    state, slalom, update, render, resize, setQuality, look:motion.look,
+    reset() { motion.reset(6); slalom.reset(); snow.reset(); }
   };
 }

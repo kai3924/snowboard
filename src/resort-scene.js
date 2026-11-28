@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { ground } from './snow.js';
 import { WALL_START } from './quarterpipe.js';
+import { gates, SLALOM_START } from './slalom.js';
 import { BASE_Z, RUN_LENGTH, PARK_START, LIFT_X, PISTE_WIDTH, BLACK_START, BLACK_END, RED_START, RED_END, NEEDLE_START, NEEDLE_END, blackCenter, redCenter, needleCenter, pisteCenter } from './resort.js';
 
 export function createResortScene(scene) {
@@ -15,6 +16,8 @@ export function createResortScene(scene) {
   const iceBlue = new MeshStandardMaterial({ color: 0x17688d, roughness: 0.8, emissive: 0x08324f });
   const red = new MeshStandardMaterial({ color: 0xa74640, roughness: .8 });
   const black = new MeshStandardMaterial({ color: 0x1f2838, roughness: 0.8 });
+  const tealGate = new MeshStandardMaterial({ color: 0x4dabad, emissive: 0x113d44, roughness: .82 });
+  const orangeGate = new MeshStandardMaterial({ color: 0xef8453, emissive: 0x602b18, roughness: .82 });
   const poleGeometry = new BoxGeometry(.055, 1.16, .055);
   const flagGeometry = new BoxGeometry(.24, .26, .035);
   const obstacleFootprints = [];
@@ -133,6 +136,8 @@ export function createResortScene(scene) {
   trailSign(pisteCenter(-398) + 12.5, -398, 'EAST BOWL', 'UNGROOMED  →', '#535178');
   trailSign(pisteCenter(-735) - 12, -735, 'TIMBERLINE', 'BLUE RUN  •  BASE AREA');
   trailSign(pisteCenter(-PARK_START) + 15, -PARK_START, 'MEADOW PARK', 'JUMPS  •  ROLLERS  •  BOXES  →', '#70503b');
+  trailSign(pisteCenter(-SLALOM_START+26) - 9.5, -SLALOM_START+26,
+    'LOWER GLADES', 'SLALOM  •  RIDE THROUGH THE GATES', '#234c64', 6.4);
   trailSign(pisteCenter(BASE_Z+200) - 11, BASE_Z+200, 'BASE AREA', 'LODGE  •  CHAIRLIFT');
   trailSign(-9, BASE_Z + 43, 'SLOW', 'BASE AREA', '#83462e', 3.6);
 
@@ -165,6 +170,22 @@ export function createResortScene(scene) {
   markTrail(blackCenter, 6.2, -BLACK_START - 6, -BLACK_END + 16, 26, black);
   markTrail(redCenter, 9.2, -RED_START - 16, -RED_END + 38, 35, red);
   markTrail(needleCenter, 5.1, -NEEDLE_START - 22, -NEEDLE_END + 24, 24, black);
+
+  const gateFlag = new BoxGeometry(.92, 1.03, .062);
+  for (const [index, gate] of gates.entries()) {
+    const color = index % 2 ? orangeGate : tealGate;
+    const posts = new Group();
+    posts.name = 'Slalom gate ' + (index+1);
+    for (const side of [-1,1]) {
+      const x = gate.x + side * gate.width * .5;
+      const y = ground(x,gate.z);
+      box(posts, roofing, [.12,3.2,.12], x, y+1.6, gate.z);
+      const flag = new Mesh(gateFlag,color);
+      flag.position.set(x+side*.47,y+2.69,gate.z+.03);
+      posts.add(flag);
+    }
+    scene.add(posts);
+  }
 
   return {
     collides(x, z) {

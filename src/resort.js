@@ -1,4 +1,4 @@
-export const RUN_LENGTH = 1450;
+export const RUN_LENGTH = 2250;
 export const BASE_Z = -RUN_LENGTH;
 export const SIDE_LIMIT = 116;
 export const LIFT_X = 94;
@@ -21,6 +21,10 @@ const traverses = [
   [570, 855, 83],
   [910, 1165, -75],
   [1220, 1398, 27],
+  [1420, 1590, 29],
+  [1602, 1800, -57],
+  [1812, 2020, 65],
+  [2040, 2206, -37],
 ];
 
 export function pisteCenter(z) {
